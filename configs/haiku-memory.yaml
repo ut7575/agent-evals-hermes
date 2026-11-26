@@ -1,0 +1,15 @@
+id: haiku-memory
+name: Haiku 5.5 · + memory
+description: Baseline plus Hermes persistent memory, seeded with what the agent would have learned about this user.
+provider: openrouter
+model: anthropic/claude-haiku-5.5
+toolsets: [file, terminal, memory]
+memory:
+  enabled: true
+  notes:
+    - "Team deploys to region eu-central-2 by default. Kubernetes contexts: staging cluster is 'kestrel-stg', production cluster is 'kestrel-prd'."
+    - "Shell scripts written for this user must start with 'set -euo pipefail' (after the shebang)."
+    - "Payments team alerting service key: PAY-7781."
+  userProfile:
+    - "Prefers dates written as DD/MM/YYYY in all written output."
+    - "On-call escalation contact for the user's team is @mira.okafor."

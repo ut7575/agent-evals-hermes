@@ -1,0 +1,10 @@
+id: haiku-skills
+name: Haiku 5.5 · + company skills
+description: >
+  Baseline plus the Quokka Freight skills (pricing, incident reports). Skills are NOT preloaded:
+  the agent must discover and open them through Hermes' skills toolset, exactly as in production.
+provider: openrouter
+model: anthropic/claude-haiku-5.5
+toolsets: [file, terminal, skills]
+skills: [qf-pricing, qf-incident-report]
+preloadSkills: false

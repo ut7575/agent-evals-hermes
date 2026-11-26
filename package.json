@@ -1,0 +1,28 @@
+{
+  "name": "agent-evals",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Evaluation platform for Hermes Agent configurations: define tasks, compare configs, get statistically grounded verdicts.",
+  "workspaces": [
+    "packages/shared",
+    "apps/api",
+    "apps/web"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "npm run build -w packages/shared && npm run build -w apps/api && npm run build -w apps/web",
+    "dev": "npm run build -w packages/shared && concurrently -k -n api,web -c blue,green \"npm run dev -w apps/api\" \"npm run dev -w apps/web\"",
+    "test": "npm run build -w packages/shared && npm run test -w apps/api && npm run test -w apps/web",
+    "typecheck": "npm run build -w packages/shared && npm run typecheck -w apps/api && npm run typecheck -w apps/web",
+    "lint": "npm run typecheck",
+    "up": "docker compose up --build",
+    "down": "docker compose down",
+    "db:generate": "npm run db:generate -w apps/api"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.7",
+    "typescript": "~6.0.2"
+  }
+}

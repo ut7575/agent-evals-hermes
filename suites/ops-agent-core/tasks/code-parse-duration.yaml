@@ -1,0 +1,17 @@
+id: code-parse-duration
+title: Implement a function against a spec (hidden tests)
+category: coding
+tags: [coding, python, spec-following]
+rationale: Spec → implementation, graded by hidden tests including invalid inputs.
+prompt: |
+  Create `duration.py` with a function `parse_duration(text: str) -> int` that converts a duration string
+  to seconds.
+  - Units: `d` (days), `h` (hours), `m` (minutes), `s` (seconds); case-insensitive; e.g. "2d3h4m5s".
+  - Units may appear at most once each and must be in the order d, h, m, s. Spaces anywhere are ignored.
+  - A bare non-negative integer means seconds ("90" → 90).
+  - Anything else (empty string, unknown unit, negative numbers, a unit without a number) raises `ValueError`.
+graders:
+  - type: command
+    name: hidden tests pass
+    run: cp "$SUITE_DIR/checks/test_duration.py" ./_hidden_test_duration.py && python3 -m unittest -v _hidden_test_duration
+    required: true

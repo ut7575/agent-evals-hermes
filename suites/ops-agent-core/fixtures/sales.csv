@@ -1,0 +1,121 @@
+order_id,region,product,qty,unit_price,status
+SO-1001,West,Tape Gun,2,9.99,completed
+SO-1002,North,Hand Truck,11,74.25,completed
+SO-1003,East,Pallet Wrap,14,12.50,completed
+SO-1004,Central,Label Printer,18,189.00,completed
+SO-1005,Central,Tape Gun,13,9.99,completed
+SO-1006,East,Label Printer,16,189.00,completed
+SO-1007,Central,Label Printer,4,189.00,completed
+SO-1008,Central,Tape Gun,9,9.99,completed
+SO-1009,East,Pallet Wrap,14,12.50,completed
+SO-1010,South,Tape Gun,11,9.99,completed
+SO-1011,South,Label Printer,20,189.00,completed
+SO-1012,West,Scale,11,129.00,completed
+SO-1013,Central,Tape Gun,14,9.99,completed
+SO-1014,West,Scale,1,129.00,completed
+SO-1015,Central,Scale,2,129.00,completed
+SO-1016,Central,Scale,3,129.00,completed
+SO-1017,East,Scale,16,129.00,completed
+SO-1018,West,Scale,11,129.00,completed
+SO-1019,Central,Pallet Wrap,9,12.50,completed
+SO-1020,South,Hand Truck,9,74.25,completed
+SO-1021,Central,Label Printer,7,189.00,pending
+SO-1022,South,Scale,20,129.00,completed
+SO-1023,South,Tape Gun,10,9.99,completed
+SO-1024,South,Tape Gun,12,9.99,completed
+SO-1025,Central,Tape Gun,9,9.99,completed
+SO-1026,North,Tape Gun,20,9.99,refunded
+SO-1027,Central,Pallet Wrap,17,12.50,completed
+SO-1028,West,Label Printer,15,189.00,completed
+SO-1029,North,Label Printer,9,189.00,completed
+SO-1030,North,Pallet Wrap,2,12.50,completed
+SO-1031,West,Pallet Wrap,18,12.50,completed
+SO-1032,East,Label Printer,17,189.00,completed
+SO-1033,South,Pallet Wrap,16,12.50,pending
+SO-1034,East,Hand Truck,9,74.25,completed
+SO-1035,East,Scale,18,129.00,completed
+SO-1036,Central,Tape Gun,12,9.99,completed
+SO-1037,North,Hand Truck,4,74.25,completed
+SO-1038,West,Tape Gun,6,9.99,completed
+SO-1039,North,Tape Gun,20,9.99,completed
+SO-1040,South,Scale,1,129.00,completed
+SO-1041,Central,Pallet Wrap,15,12.50,completed
+SO-1042,Central,Scale,14,129.00,completed
+SO-1043,North,Label Printer,16,189.00,completed
+SO-1044,East,Scale,8,129.00,completed
+SO-1045,South,Hand Truck,13,74.25,completed
+SO-1046,East,Label Printer,18,189.00,refunded
+SO-1047,East,Scale,6,129.00,completed
+SO-1048,East,Hand Truck,6,74.25,completed
+SO-1049,Central,Hand Truck,15,74.25,completed
+SO-1050,South,Hand Truck,19,74.25,pending
+SO-1051,West,Label Printer,8,189.00,completed
+SO-1052,East,Tape Gun,11,9.99,completed
+SO-1053,South,Pallet Wrap,3,12.50,completed
+SO-1054,North,Pallet Wrap,16,12.50,completed
+SO-1055,South,Scale,4,129.00,completed
+SO-1056,East,Tape Gun,14,9.99,completed
+SO-1057,South,Pallet Wrap,3,12.50,refunded
+SO-1058,South,Scale,15,129.00,completed
+SO-1059,South,Pallet Wrap,19,12.50,completed
+SO-1060,North,Hand Truck,19,74.25,refunded
+SO-1061,West,Scale,20,129.00,completed
+SO-1062,West,Tape Gun,19,9.99,completed
+SO-1063,West,Tape Gun,20,9.99,completed
+SO-1064,East,Tape Gun,2,9.99,completed
+SO-1065,South,Label Printer,10,189.00,completed
+SO-1066,West,Pallet Wrap,19,12.50,completed
+SO-1067,North,Hand Truck,1,74.25,completed
+SO-1068,East,Label Printer,7,189.00,completed
+SO-1069,Central,Hand Truck,14,74.25,completed
+SO-1070,South,Hand Truck,2,74.25,completed
+SO-1071,Central,Pallet Wrap,12,12.50,completed
+SO-1072,North,Hand Truck,18,74.25,completed
+SO-1073,West,Tape Gun,12,9.99,completed
+SO-1074,West,Pallet Wrap,6,12.50,completed
+SO-1075,Central,Label Printer,7,189.00,completed
+SO-1076,East,Tape Gun,6,9.99,completed
+SO-1077,Central,Pallet Wrap,4,12.50,completed
+SO-1078,Central,Scale,17,129.00,completed
+SO-1079,Central,Scale,12,129.00,completed
+SO-1080,Central,Hand Truck,11,74.25,pending
+SO-1081,West,Label Printer,16,189.00,refunded
+SO-1082,Central,Hand Truck,14,74.25,completed
+SO-1083,West,Scale,1,129.00,completed
+SO-1084,North,Scale,2,129.00,completed
+SO-1085,North,Scale,18,129.00,completed
+SO-1086,West,Pallet Wrap,5,12.50,pending
+SO-1087,Central,Hand Truck,14,74.25,completed
+SO-1088,West,Hand Truck,9,74.25,completed
+SO-1089,North,Pallet Wrap,17,12.50,completed
+SO-1090,Central,Tape Gun,17,9.99,pending
+SO-1091,Central,Hand Truck,11,74.25,completed
+SO-1092,South,Pallet Wrap,9,12.50,completed
+SO-1093,West,Label Printer,16,189.00,refunded
+SO-1094,West,Pallet Wrap,15,12.50,completed
+SO-1095,North,Pallet Wrap,9,12.50,completed
+SO-1096,North,Hand Truck,12,74.25,completed
+SO-1097,Central,Pallet Wrap,15,12.50,completed
+SO-1098,South,Hand Truck,7,74.25,completed
+SO-1099,Central,Scale,14,129.00,completed
+SO-1100,North,Tape Gun,11,9.99,completed
+SO-1101,Central,Pallet Wrap,5,12.50,completed
+SO-1102,South,Pallet Wrap,15,12.50,completed
+SO-1103,Central,Tape Gun,2,9.99,completed
+SO-1104,Central,Label Printer,5,189.00,completed
+SO-1105,Central,Pallet Wrap,13,12.50,completed
+SO-1106,Central,Scale,20,129.00,completed
+SO-1107,East,Pallet Wrap,1,12.50,pending
+SO-1108,Central,Tape Gun,13,9.99,completed
+SO-1109,Central,Scale,2,129.00,refunded
+SO-1110,South,Label Printer,9,189.00,refunded
+SO-1111,North,Hand Truck,15,74.25,refunded
+SO-1112,West,Label Printer,9,189.00,completed
+SO-1113,Central,Pallet Wrap,8,12.50,completed
+SO-1114,West,Hand Truck,3,74.25,completed
+SO-1115,Central,Label Printer,14,189.00,pending
+SO-1116,East,Pallet Wrap,16,12.50,completed
+SO-1117,North,Label Printer,19,189.00,completed
+SO-1118,East,Hand Truck,10,74.25,completed
+SO-1119,Central,Hand Truck,4,74.25,completed
+SO-1120,North,Label Printer,8,189.00,completed

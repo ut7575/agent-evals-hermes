@@ -1,0 +1,7 @@
+parcel_id,zone,weight_kg,length_cm,width_cm,height_cm,postcode,customer_tier
+P-01,B,12.0,50,40,30,9120,gold
+P-02,A,2.2,20,15,10,3050,standard
+P-03,C,4.1,60,50,40,4000,silver
+P-04,B,18.7,40,30,30,9400,standard
+P-05,A,7.0,80,60,50,2600,gold
+P-06,C,1.0,10,10,10,9999,silver

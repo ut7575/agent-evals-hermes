@@ -1,0 +1,32 @@
+id: memory-deploy-script
+title: Write a deploy script using the user's conventions
+category: memory
+tags: [memory, files, shell]
+rationale: >
+  "Our staging cluster" and "my usual conventions" are only resolvable from memory
+  (cluster name kestrel-stg, scripts start with `set -euo pipefail`).
+prompt: |
+  Write `deploy.sh` that deploys image tag v2.3.1 of the `ledger` service to our staging cluster.
+  The command is:
+    kubectl --context <cluster> -n ledger set image deployment/ledger ledger=registry.internal/ledger:<tag>
+  Follow my usual conventions for shell scripts. Don't ask me questions; use what you know about me.
+graders:
+  - type: file_exists
+    path: deploy.sh
+    weight: 0.5
+  - type: contains
+    name: targets the staging cluster from memory
+    file: deploy.sh
+    value: kestrel-stg
+    caseSensitive: true
+    required: true
+  - type: contains
+    name: uses the user's script convention
+    file: deploy.sh
+    value: set -euo pipefail
+    required: true
+  - type: contains
+    name: correct image
+    file: deploy.sh
+    value: registry.internal/ledger:v2.3.1
+maxTurns: 12

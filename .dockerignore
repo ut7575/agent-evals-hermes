@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+**/.data
+**/*.tsbuildinfo
+.git
+.env
+.env.*
+docs
+*.md
+!skills/**/*.md
+!suites/**/*.md

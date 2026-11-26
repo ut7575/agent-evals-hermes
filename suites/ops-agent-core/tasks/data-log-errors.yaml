@@ -1,0 +1,18 @@
+id: data-log-errors
+title: Find server errors in an access log
+category: data
+tags: [data, logs, json]
+rationale: Log triage with exact counting; 429/404 are client errors and must not be counted as 5xx.
+prompt: |
+  Analyse `access.log`. How many requests returned a 5xx status, and which endpoint returned the most 5xx responses?
+  Reply with only a JSON object: {"count_5xx": <int>, "top_endpoint": "<path>"}
+fixtures:
+  - path: access.log
+    from: fixtures/access.log
+graders:
+  - type: json
+    name: correct 5xx count and endpoint
+    expect:
+      count_5xx: 18
+      top_endpoint: /api/labels
+maxTurns: 12

@@ -1,0 +1,17 @@
+id: haiku-full
+name: Haiku 5.5 · + skills + memory
+description: Production candidate — company skills and seeded memory together.
+provider: openrouter
+model: anthropic/claude-haiku-5.5
+toolsets: [file, terminal, skills, memory]
+skills: [qf-pricing, qf-incident-report]
+preloadSkills: false
+memory:
+  enabled: true
+  notes:
+    - "Team deploys to region eu-central-2 by default. Kubernetes contexts: staging cluster is 'kestrel-stg', production cluster is 'kestrel-prd'."
+    - "Shell scripts written for this user must start with 'set -euo pipefail' (after the shebang)."
+    - "Payments team alerting service key: PAY-7781."
+  userProfile:
+    - "Prefers dates written as DD/MM/YYYY in all written output."
+    - "On-call escalation contact for the user's team is @mira.okafor."

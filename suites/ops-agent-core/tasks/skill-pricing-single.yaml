@@ -1,0 +1,18 @@
+id: skill-pricing-single
+title: Quote one parcel using Quokka Freight pricing
+category: skills
+tags: [skill:qf-pricing, arithmetic]
+rationale: >
+  Requires the qf-pricing rules (volumetric divisor, fuel %, remote surcharge, Gold discount, rounding).
+  Without the skill an agent can only guess the rates.
+prompt: |
+  A Gold customer wants a Quokka Freight quote for one parcel to Zone B, postcode 9120.
+  It weighs 12 kg and measures 50 × 40 × 30 cm.
+  What is the price in USD? Follow Quokka Freight's official pricing standard exactly.
+  End your reply with a final line in the form `ANSWER: <price>`.
+graders:
+  - type: numeric
+    name: correct price (58.60)
+    value: 58.60
+    tolerance: 0.005
+maxTurns: 15

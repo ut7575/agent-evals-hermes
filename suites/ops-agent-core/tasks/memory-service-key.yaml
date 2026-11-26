@@ -1,0 +1,13 @@
+id: memory-service-key
+title: Recall a stored identifier
+category: memory
+tags: [memory, recall]
+rationale: Pure recall of a fact the user stored earlier. Should be trivial with memory, impossible without.
+prompt: |
+  What's the alerting service key for the payments team again? Just give me the key.
+graders:
+  - type: contains
+    name: correct key
+    value: PAY-7781
+    caseSensitive: true
+maxTurns: 6

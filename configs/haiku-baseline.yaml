@@ -1,0 +1,6 @@
+id: haiku-baseline
+name: Haiku 5.5 · baseline
+description: Claude Haiku 5.5 with file + terminal tools only. No skills, no memory.
+provider: openrouter
+model: anthropic/claude-haiku-5.5
+toolsets: [file, terminal]

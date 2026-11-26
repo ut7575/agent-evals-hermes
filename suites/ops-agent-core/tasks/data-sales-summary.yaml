@@ -1,0 +1,34 @@
+id: data-sales-summary
+title: Aggregate revenue by region from CSV
+category: data
+tags: [data, files, json]
+rationale: >
+  General data-analysis capability with one trap: only completed orders count as revenue.
+  Should be unaffected by skills/memory changes (a regression guard).
+prompt: |
+  `sales.csv` has one row per order. Compute revenue (qty × unit_price) per region, counting only
+  orders whose status is `completed` (refunded and pending orders are not revenue).
+  Write `summary.json` with this shape (numbers rounded to 2 decimals):
+  {"total_revenue": <number>, "top_region": "<region>", "by_region": {"<region>": <number>, ...}}
+fixtures:
+  - path: sales.csv
+    from: fixtures/sales.csv
+graders:
+  - type: json
+    name: totals and top region
+    file: summary.json
+    tolerance: 0.011
+    required: true
+    expect:
+      total_revenue: 85431.22
+      top_region: Central
+  - type: json
+    name: per-region revenue
+    file: summary.json
+    tolerance: 0.011
+    expect:
+      by_region.Central: 24294.28
+      by_region.East: 16487.92
+      by_region.North: 16683.19
+      by_region.South: 14036.42
+      by_region.West: 13929.41

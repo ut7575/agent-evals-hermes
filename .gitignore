@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.env
+.env.local
+# Per-run sandboxes (HERMES_HOME + workspace) created by the runner
+.data/
+apps/api/.data/
+*.log
+.DS_Store
+.vscode/*
+!.vscode/extensions.json

@@ -1,0 +1,14 @@
+id: ops-agent-core
+name: Ops Agent Core
+version: "1.0"
+description: >
+  14 tasks for an operations assistant at the fictional logistics company Quokka Freight.
+  Three groups by design: (1) skill-dependent tasks that require company-specific procedures
+  (pricing rules, incident report standard) which no model knows; (2) memory-dependent tasks
+  that require facts about the user stored in Hermes memory; (3) general capability tasks
+  (data analysis, debugging, coding, reasoning, writing, extraction) that skills/memory should
+  not change. A good config change moves group 1 or 2 without regressing group 3.
+defaults:
+  passThreshold: 1.0
+  timeoutSec: 300
+  maxTurns: 25

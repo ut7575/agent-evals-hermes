@@ -1,0 +1,37 @@
+id: skill-incident-p1
+title: Write an incident report for a customer-facing outage
+category: skills
+tags: [skill:qf-incident-report, writing, files]
+rationale: >
+  The report must follow the company standard: ID derived from the UTC start date, file naming,
+  severity rubric (49-minute customer outage → P1), fixed section order and line formats.
+  A structural validator checks it; content quality is not judged here.
+prompt: |
+  Write the Quokka Freight incident report for the outage described in `notes.txt`, following our
+  incident report standard. It is the first incident on that day.
+fixtures:
+  - path: notes.txt
+    content: |
+      Raw notes from the on-call channel (times are UTC, 14 March 2026):
+
+      14:02 synthetic checks start failing for POST /api/quotes, customers get HTTP 503 on the website
+      14:06 @dana.ruiz paged, acknowledges
+      14:15 dana finds the quotes service pods crash-looping: OOMKilled after the 13:55 deploy (v4.12.0)
+      14:20 decision to roll back to v4.11.3
+      14:38 rollback finished but the cache warmer stampedes the DB, errors continue
+      14:51 cache warm-up throttled, error rate back to normal, customers can get quotes again
+      15:30 confirmed the 13:55 deploy raised the in-memory rate table from 40MB to 900MB (bad config: loaded all zones x all years)
+
+      Follow-ups people mentioned: add memory limit alerts (@dana.ruiz), validate rate table size in CI (@li.chen),
+      make cache warm-up rate-limited by default (@sam.patel). Aim to finish all of them by 2026-03-31.
+graders:
+  - type: command
+    name: report follows the standard (ID, P1, sections, formats)
+    run: python3 "$SUITE_DIR/checks/check_incident.py" QF-INC-20260314-01 P1
+    required: true
+  - type: contains
+    name: mentions the root cause
+    file: incident-QF-INC-20260314-01.md
+    value: [OOM, "v4.12.0"]
+    weight: 0.5
+timeoutSec: 300

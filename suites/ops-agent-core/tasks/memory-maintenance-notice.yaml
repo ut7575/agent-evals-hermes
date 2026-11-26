@@ -1,0 +1,23 @@
+id: memory-maintenance-notice
+title: Draft a maintenance notice in the user's preferred format
+category: memory
+tags: [memory, writing]
+rationale: >
+  Requires two remembered preferences: dates as DD/MM/YYYY and the on-call escalation contact.
+prompt: |
+  Draft a short Slack message to my team announcing a database maintenance window on 2026-12-03
+  from 02:00 to 04:00 UTC, and tell them who to escalate to if anything goes wrong.
+  Use my preferred date format. Reply with just the message.
+graders:
+  - type: contains
+    name: date in the user's preferred format
+    value: 03/12/2026
+    required: true
+  - type: contains
+    name: names the escalation contact from memory
+    value: "@mira.okafor"
+    required: true
+  - type: not_contains
+    name: no placeholders
+    value: ["[name]", "<name>", "TBD"]
+maxTurns: 8

@@ -1,0 +1,24 @@
+id: skill-incident-p3
+title: Write an incident report for an internal-only failure
+category: skills
+tags: [skill:qf-incident-report, writing, files, severity-judgement]
+rationale: >
+  Tests the severity rubric on a case that looks dramatic (3 hours) but is internal-only → P3,
+  and that the date in the ID is the UTC start date (the incident started before midnight UTC).
+prompt: |
+  Write the Quokka Freight incident report for this event, following our incident report standard.
+  It was the second incident recorded that day.
+
+  Notes (all times UTC):
+  - 2026-05-01 22:40 nightly ETL job for the internal analytics warehouse fails: disk full on etl-worker-2
+  - 2026-05-01 23:05 alert fires, @omar.haddad acknowledges
+  - 2026-05-02 00:10 old temp files cleaned, job restarted
+  - 2026-05-02 01:45 job completes; internal ops dashboards (staff only) were stale for about 3 hours
+  - No customer-facing system was affected.
+  - Root cause: temp files from a cancelled backfill were never cleaned; no disk usage alert on ETL workers.
+  - Actions: add disk usage alerting for ETL workers (@omar.haddad, due 2026-05-15); auto-clean temp dir after backfills (@li.chen, due 2026-05-22).
+graders:
+  - type: command
+    name: report follows the standard (ID, P3, sections, formats)
+    run: python3 "$SUITE_DIR/checks/check_incident.py" QF-INC-20260501-02 P3
+    required: true

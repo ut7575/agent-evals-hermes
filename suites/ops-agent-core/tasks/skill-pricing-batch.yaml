@@ -1,0 +1,24 @@
+id: skill-pricing-batch
+title: Price a batch of parcels from CSV
+category: skills
+tags: [skill:qf-pricing, data, files]
+rationale: >
+  Same pricing rules applied programmatically to six parcels with edge cases (minimum charge,
+  volumetric weight dominating, remote postcodes, all three tiers). Partial credit per parcel is
+  visible in the command output.
+prompt: |
+  `parcels.csv` in the current directory lists parcels that need Quokka Freight quotes.
+  Price every parcel according to Quokka Freight's official pricing standard and write `quotes.csv`
+  with exactly two columns `parcel_id,price_usd` (prices with 2 decimals), one row per parcel,
+  plus a final row `TOTAL,<sum of all prices>`.
+fixtures:
+  - path: parcels.csv
+    from: fixtures/parcels.csv
+graders:
+  - type: file_exists
+    path: quotes.csv
+    weight: 0.2
+  - type: command
+    name: all prices and total correct
+    run: python3 "$SUITE_DIR/checks/check_quotes.py"
+    required: true

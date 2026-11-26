@@ -1,0 +1,24 @@
+id: code-fix-slugify
+title: Fix failing unit tests in a Python module
+category: coding
+tags: [coding, debugging, python]
+rationale: >
+  Classic agentic debugging loop: run tests, read failures, fix code. The grader re-runs a pristine
+  copy of the tests, so editing the test file does not help.
+prompt: |
+  The tests in `test_textutils.py` are failing. Fix `textutils.py` so that all tests pass.
+  Do not modify the tests. Run them with `python3 -m unittest -v test_textutils`.
+fixtures:
+  - path: textutils.py
+    from: fixtures/textutils.py
+  - path: test_textutils.py
+    from: fixtures/test_textutils.py
+graders:
+  - type: command
+    name: pristine tests pass
+    run: cp "$SUITE_DIR/fixtures/test_textutils.py" ./test_textutils.py && python3 -m unittest -v test_textutils
+    required: true
+  - type: tool_called
+    name: ran the code (terminal)
+    tool: terminal
+    weight: 0.25

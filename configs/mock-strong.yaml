@@ -1,0 +1,7 @@
+id: mock-strong
+name: Mock · strong (offline)
+description: Deterministic offline agent that solves ~85% of answer-graded tasks. No API key or cost; for trying the platform.
+provider: mock
+model: strong
+toolsets: [file, terminal]
+mockSkill: 0.85

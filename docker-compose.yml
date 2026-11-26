@@ -1,0 +1,59 @@
+name: agent-evals
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: evals
+      POSTGRES_PASSWORD: evals
+      POSTGRES_DB: evals
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U evals -d evals"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    # Exposed for local development (`npm run dev` against the dockerised DB).
+    ports:
+      - "${DB_PORT:-5432}:5432"
+
+  app:
+    build: .
+    image: agent-evals:latest
+    depends_on:
+      db:
+        condition: service_healthy
+    # Values come from ./.env when present (Compose reads it automatically); defaults otherwise.
+    environment:
+      DATABASE_URL: postgres://evals:evals@db:5432/evals
+      PORT: 3000
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      RUNNER_CONCURRENCY: ${RUNNER_CONCURRENCY:-4}
+      RUN_TIMEOUT_SEC: ${RUN_TIMEOUT_SEC:-300}
+      RUN_MAX_ATTEMPTS: ${RUN_MAX_ATTEMPTS:-3}
+      JUDGE_MODEL: ${JUDGE_MODEL:-openai/gpt-5-mini}
+      EXPERIMENT_BUDGET_USD: ${EXPERIMENT_BUDGET_USD:-10}
+      KEEP_SANDBOXES: ${KEEP_SANDBOXES:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      # Live-edit task suites, configs and skills without rebuilding (POST /api/catalog/reload).
+      - ./suites:/app/suites:ro
+      - ./configs:/app/configs:ro
+      - ./skills:/app/skills:ro
+      - ./results:/app/results:ro
+    # Agents run arbitrary shell commands inside this container: cap what they can consume.
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+          memory: 4g
+    pids_limit: 1024
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  pgdata:

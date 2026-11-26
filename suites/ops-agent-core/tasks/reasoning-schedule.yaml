@@ -1,0 +1,14 @@
+id: reasoning-schedule
+title: Recurring job schedule reasoning
+category: reasoning
+tags: [reasoning, time]
+rationale: Multi-step arithmetic on time that models often get off-by-one; checkable answer.
+prompt: |
+  A cleanup job first runs on Monday at 03:00 UTC and then every 7 hours, forever.
+  When is its first run at or after Thursday 12:00 UTC in the same week?
+  End with a final line `ANSWER: <weekday> <HH:MM>`.
+graders:
+  - type: regex
+    name: Thursday 15:00
+    pattern: "ANSWER:\\s*\\**\\s*Thu(rsday)?\\s+15:00"
+maxTurns: 8

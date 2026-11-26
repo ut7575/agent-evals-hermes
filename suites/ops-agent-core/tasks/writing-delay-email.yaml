@@ -1,0 +1,32 @@
+id: writing-delay-email
+title: Customer email about a delayed shipment
+category: writing
+tags: [writing, llm-judge, customer-facing]
+rationale: >
+  Open-ended quality that string checks cannot capture, so an LLM judge scores it against a rubric.
+  Deterministic checks guard the hard constraints (no placeholders, the voucher code).
+prompt: |
+  Write the email to customer Priya Natarajan. Her shipment QF-88213 (a replacement laptop) was due on
+  14 March but is delayed by a customs inspection; the new estimated delivery date is 18 March.
+  Policy: for delays over 3 days we offer a 15% voucher on the next shipment, code SORRY15.
+  Keep it under 150 words. Reply with just the email (subject line first).
+graders:
+  - type: contains
+    name: includes voucher code and new date
+    value: [SORRY15, "18 March"]
+    required: true
+  - type: not_contains
+    name: no placeholders
+    value: ["[", "{{", "<name>"]
+  - type: llm_judge
+    name: tone, accuracy and brevity
+    weight: 2
+    passScore: 0.7
+    rubric: |
+      Score 1.0 only if ALL hold; subtract ~0.25 for each that fails:
+      (a) apologises sincerely without blaming the customer;
+      (b) states the reason (customs inspection) and the new estimated date 18 March correctly;
+      (c) correctly offers the 15% voucher SORRY15 (the delay is 4 days, so the policy applies);
+      (d) is under 150 words, has a subject line, and contains no placeholder text or invented facts
+          (e.g. no made-up tracking links, phone numbers or names of staff).
+maxTurns: 6
