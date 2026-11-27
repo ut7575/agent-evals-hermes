@@ -50,7 +50,7 @@ services:
         limits:
           cpus: "4"
           memory: 4g
-    pids_limit: 1024
+          pids: 1024
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped
