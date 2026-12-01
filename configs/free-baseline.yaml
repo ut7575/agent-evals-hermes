@@ -1,0 +1,9 @@
+id: free-baseline
+name: Nemotron 3 Ultra (free) · baseline
+description: >
+  Free OpenRouter model with file + terminal tools only. No skills, no memory.
+  Free models are limited to ~50 requests/day without credits, so keep experiments small.
+provider: openrouter
+model: nvidia/nemotron-3-ultra-550b-a55b:free
+toolsets: [file, terminal]
+maxTurns: 8

@@ -1,0 +1,11 @@
+id: free-skills
+name: Nemotron 3 Ultra (free) · + company skills
+description: >
+  Same as free-baseline plus the Quokka Freight skills, discovered through Hermes' skills toolset.
+  The only difference from free-baseline is the skills.
+provider: openrouter
+model: nvidia/nemotron-3-ultra-550b-a55b:free
+toolsets: [file, terminal, skills]
+skills: [qf-pricing, qf-incident-report]
+preloadSkills: false
+maxTurns: 8
