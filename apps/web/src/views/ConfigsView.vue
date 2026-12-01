@@ -108,21 +108,21 @@ function toggle<T>(list: T[], v: T) {
   <div class="page">
     <div class="page-head">
       <div>
-        <h1>Agent configurations</h1>
-        <p class="muted">A configuration is model + toolsets + skills + memory for Hermes Agent. File configs live in <code>configs/*.yaml</code>; clone one to edit it here.</p>
+        <h1>Agent versions</h1>
+        <p class="muted">A version is one way of setting up the Hermes agent: which AI model it uses, which tools, skills and memory it has. Tick two versions to compare them.</p>
       </div>
       <div class="row">
-        <button v-if="selected.length >= 2" class="btn primary" @click="router.push({ path: '/experiments/new', query: { configs: selected.join(',') } })">
-          Compare {{ selected.length }} selected →
+        <button v-if="selected.length === 2" class="btn primary" @click="router.push({ path: '/experiments/new', query: { configs: selected.join(',') } })">
+          Compare these two →
         </button>
-        <button class="btn" @click="editing = { mode: 'create', draft: toDraft() }">+ New config</button>
+        <button class="btn" @click="editing = { mode: 'create', draft: toDraft() }">+ New version</button>
       </div>
     </div>
 
     <div class="card" style="padding: 6px 8px">
       <table class="data">
         <thead>
-          <tr><th /><th>Config</th><th>Model</th><th>Toolsets</th><th>Skills</th><th>Memory</th><th>Source</th><th /></tr>
+          <tr><th /><th>Version</th><th>Model</th><th>Tools</th><th>Skills</th><th>Memory</th><th>Source</th><th /></tr>
         </thead>
         <tbody>
           <tr v-for="c in configs" :key="c.id">

@@ -46,10 +46,3 @@ export function ago(iso: string | null | undefined): string {
 /** Categorical slots in fixed order (validated palette); arm colour follows arm order, never rank. */
 export const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)', 'var(--series-6)'];
 export const seriesColor = (i: number) => SERIES[i % SERIES.length];
-
-export const VERDICT_LABEL: Record<string, string> = {
-  better: 'Better',
-  worse: 'Worse',
-  no_detectable_difference: 'No detectable difference',
-  insufficient_data: 'Not enough data',
-};

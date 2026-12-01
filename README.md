@@ -39,11 +39,19 @@ commit. Without a key you can still:
 Real Hermes configs fail fast as *infrastructure errors* until a key is set.
 
 ### Run an experiment
-1. **Agent configs.** Tick two configs (e.g. `haiku-baseline`, `haiku-skills`) and click **Compare**.
-2. Choose repeats (3 is the default). The page shows the run count and an estimated cost before you start
-   (a hard budget cap is set by `EXPERIMENT_BUDGET_USD`).
-3. Watch it live. The verdict card, the per-task matrix and per-category bars update as runs finish.
-4. Click any matrix cell to open a run and see **why** it passed or failed.
+The UI has four screens, all in plain language:
+
+1. **Experiments (home).** What the platform is for, plus recent experiments with a one-line result
+   ("New version is better", "No clear winner yet").
+2. **New experiment.** Four questions: the *old version*, the *new version* (the page lists what you
+   changed), the tasks, and how many times to run each task (3 is recommended). The run count and an
+   estimated cost appear before you start; `EXPERIMENT_BUDGET_USD` sets a hard cap.
+3. **Results.** The answer first ("Is the new version better?"), a two-bar scoreboard, a *How sure are
+   we?* meter (the p-value phrased as odds of luck), and *What should I do?*. Below it come the task-by-task
+   table ("Fixed by new version", "Broken by new version", …), then cost and speed. The full statistics
+   (confidence intervals, p-values, minimum detectable effect, forest plots) sit in **Details for experts**.
+4. **One run.** Passed or failed and why, then what we asked, what the agent answered, how we checked it,
+   and every step it took. One click jumps to the same task run by the other version.
 
 ### Local development (without Docker for the app)
 ```bash

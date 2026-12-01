@@ -3,8 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { AgentConfigDto, CostEstimate, CreateExperimentInput, SuiteDetail, SuiteSummary } from '@evals/shared';
 import { api, ApiError } from '../api';
-import { int, seriesColor, usd } from '../format';
-import ConfigDiff from '../components/ConfigDiff.vue';
+import { int, usd } from '../format';
+import { configChanges } from '../plain';
 
 const router = useRouter();
 const route = useRoute();
@@ -12,13 +12,13 @@ const suites = ref<SuiteSummary[]>([]);
 const configs = ref<AgentConfigDto[]>([]);
 const suite = ref<SuiteDetail | null>(null);
 
-const name = ref('');
+const oldId = ref('');
+const newId = ref('');
 const suiteId = ref('');
-const selected = ref<string[]>([]);
-const baseline = ref('');
-const repeats = ref(3);
 const allTasks = ref(true);
 const taskIds = ref<string[]>([]);
+const repeats = ref(3);
+const name = ref('');
 const notes = ref('');
 
 const estimate = ref<CostEstimate | null>(null);
@@ -30,38 +30,33 @@ onMounted(async () => {
   [suites.value, configs.value] = await Promise.all([api.suites(), api.configs()]);
   suiteId.value = suites.value[0]?.id ?? '';
   const pre = String(route.query.configs ?? '').split(',').filter(Boolean);
-  if (pre.length) selected.value = pre;
+  if (pre[0]) oldId.value = pre[0];
+  if (pre[1]) newId.value = pre[1];
 });
 
 watch(suiteId, async (id) => {
   suite.value = id ? await api.suite(id) : null;
   taskIds.value = suite.value?.tasks.map((t) => t.id) ?? [];
 });
-watch(selected, (s) => {
-  if (!s.includes(baseline.value)) baseline.value = s[0] ?? '';
-});
 
-/** Baseline first, then the candidates in selection order. */
-const orderedIds = computed<string[]>(() => [baseline.value, ...selected.value.filter((c) => c !== baseline.value)].filter(Boolean));
-const defaultName = computed<string>(() => {
-  const labels = orderedIds.value.map((id: string) => configs.value.find((c) => c.id === id)?.name ?? id);
-  return labels.length >= 2 ? `${labels.slice(1).join(' & ')} vs ${labels[0]}` : 'New experiment';
-});
+const byId = (id: string) => configs.value.find((c) => c.id === id);
+const oldC = computed(() => byId(oldId.value));
+const newC = computed(() => byId(newId.value));
+const changes = computed(() => (oldC.value && newC.value ? configChanges(oldC.value, newC.value) : []));
+const optionLabel = (c: AgentConfigDto) => (c.provider === 'mock' ? `${c.name} (offline demo)` : c.name);
+
+const defaultName = computed(() => (oldC.value && newC.value ? `${newC.value.name} vs ${oldC.value.name}` : 'New experiment'));
+const taskCount = computed(() => (allTasks.value ? (suite.value?.tasks.length ?? 0) : taskIds.value.length));
 const input = computed<CreateExperimentInput>(() => ({
   name: name.value || defaultName.value,
   suiteId: suiteId.value,
-  configIds: orderedIds.value,
-  baselineConfigId: baseline.value || undefined,
+  configIds: [oldId.value, newId.value],
+  baselineConfigId: oldId.value || undefined,
   repeats: repeats.value,
   taskIds: allTasks.value ? undefined : taskIds.value,
   notes: notes.value || undefined,
 }));
-const valid = computed(() => orderedIds.value.length >= 2 && !!suiteId.value && (allTasks.value || taskIds.value.length > 0));
-const arms = computed(() =>
-  orderedIds.value
-    .map((id: string) => ({ label: configs.value.find((c) => c.id === id)?.name ?? id, config: configs.value.find((c) => c.id === id)! }))
-    .filter((a) => a.config),
-);
+const valid = computed(() => !!oldId.value && !!newId.value && oldId.value !== newId.value && !!suiteId.value && taskCount.value > 0);
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 watch(
@@ -81,10 +76,6 @@ watch(
   { deep: true },
 );
 
-function toggle(id: string) {
-  selected.value = selected.value.includes(id) ? selected.value.filter((x) => x !== id) : [...selected.value, id];
-}
-
 async function submit() {
   submitting.value = true;
   error.value = null;
@@ -99,108 +90,142 @@ async function submit() {
     submitting.value = false;
   }
 }
+
+const REPEAT_CHOICES = [
+  { n: 1, label: 'Once', hint: 'Quick check. Cheapest, least sure.' },
+  { n: 3, label: '3 times', hint: 'Recommended. AI answers vary from run to run.' },
+  { n: 5, label: '5 times', hint: 'Most sure. Slower and costs more.' },
+];
 </script>
 
 <template>
-  <div class="page">
+  <div class="page narrow">
     <div class="crumbs"><RouterLink to="/experiments">Experiments</RouterLink> /</div>
-    <div class="page-head"><h1>New experiment</h1></div>
+    <h1>New experiment</h1>
+    <p class="muted" style="margin: 4px 0 20px">Answer four questions. Both versions will try the same tasks, and you will get a clear answer.</p>
 
-    <div class="grid" style="grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start">
-      <div class="stack">
-        <div class="card">
-          <h2>1 · Tasks</h2>
-          <label class="field">
-            <span>Task suite</span>
-            <select v-model="suiteId">
-              <option v-for="s in suites" :key="s.id" :value="s.id">{{ s.name }} ({{ s.taskCount }} tasks)</option>
-            </select>
+    <div class="card step">
+      <div class="num">1</div>
+      <div class="body">
+        <h2>Which is the <span class="old">old version</span>?</h2>
+        <p class="hint">The agent you have today. Everything is compared against it.</p>
+        <select v-model="oldId">
+          <option value="" disabled>Choose a version…</option>
+          <option v-for="c in configs" :key="c.id" :value="c.id">{{ optionLabel(c) }}</option>
+        </select>
+        <p v-if="oldC" class="small muted desc">{{ oldC.description }}</p>
+      </div>
+    </div>
+
+    <div class="card step">
+      <div class="num">2</div>
+      <div class="body">
+        <h2>Which is the <span class="new">new version</span>?</h2>
+        <p class="hint">The same agent with your change.</p>
+        <select v-model="newId">
+          <option value="" disabled>Choose a version…</option>
+          <option v-for="c in configs" :key="c.id" :value="c.id" :disabled="c.id === oldId">{{ optionLabel(c) }}</option>
+        </select>
+        <p v-if="newC" class="small muted desc">{{ newC.description }}</p>
+
+        <div v-if="oldC && newC" class="changes">
+          <strong>What you changed</strong>
+          <p v-if="!changes.length" class="small" style="margin: 6px 0 0">These two versions are set up the same way. Pick a different new version.</p>
+          <ul v-else>
+            <li v-for="c in changes" :key="c.what">
+              <span class="muted">{{ c.what }}:</span> <s class="faint">{{ c.from }}</s> → <strong>{{ c.to }}</strong>
+            </li>
+          </ul>
+          <p v-if="changes.length > 1" class="small warn-text">
+            You changed {{ changes.length }} things at once. If the result changes, you won't know which change caused it.
+          </p>
+        </div>
+        <p class="small faint" style="margin: 10px 0 0">Need another version? <RouterLink to="/configs">Create one under Agent versions</RouterLink>.</p>
+      </div>
+    </div>
+
+    <div class="card step">
+      <div class="num">3</div>
+      <div class="body">
+        <h2>Which tasks should they try?</h2>
+        <p class="hint">Both versions get exactly the same tasks. Each answer is checked automatically.</p>
+        <select v-model="suiteId">
+          <option v-for="s in suites" :key="s.id" :value="s.id">{{ s.name }} ({{ s.taskCount }} tasks)</option>
+        </select>
+        <p v-if="suite" class="small muted desc">{{ suite.description }}</p>
+        <label class="row small" style="margin-top: 8px"><input v-model="allTasks" type="checkbox" /> Use all tasks</label>
+        <div v-if="!allTasks && suite" class="tasklist">
+          <label v-for="t in suite.tasks" :key="t.id" class="row small">
+            <input v-model="taskIds" type="checkbox" :value="t.id" /> {{ t.title }} <span class="tag">{{ t.category }}</span>
           </label>
-          <p v-if="suite" class="small muted" style="margin-top: -6px">{{ suite.description }}</p>
-          <label class="row small"><input v-model="allTasks" type="checkbox" /> Run all tasks</label>
-          <div v-if="!allTasks && suite" class="tasklist">
-            <label v-for="t in suite.tasks" :key="t.id" class="row small">
-              <input v-model="taskIds" type="checkbox" :value="t.id" /> {{ t.title }} <span class="tag">{{ t.category }}</span>
-            </label>
-          </div>
-        </div>
-
-        <div class="card">
-          <h2>2 · Configurations to compare</h2>
-          <p class="small muted" style="margin-top: -6px">Pick two or more. Change one thing at a time when you can, so a difference has one explanation.</p>
-          <div class="configs">
-            <label v-for="c in configs" :key="c.id" class="cfg" :class="{ on: selected.includes(c.id) }">
-              <input type="checkbox" :checked="selected.includes(c.id)" @change="toggle(c.id)" />
-              <div>
-                <strong>{{ c.name }}</strong>
-                <div class="faint small mono">{{ c.model }}</div>
-                <div class="small muted">{{ c.description }}</div>
-              </div>
-              <label v-if="selected.includes(c.id)" class="row small base" @click.stop>
-                <input v-model="baseline" type="radio" :value="c.id" /> baseline
-              </label>
-            </label>
-          </div>
-        </div>
-
-        <div v-if="arms.length >= 2" class="card">
-          <h2>What differs between the arms</h2>
-          <ConfigDiff :configs="arms" />
         </div>
       </div>
+    </div>
 
-      <div class="stack" style="position: sticky; top: 20px">
-        <div class="card">
-          <h2>3 · Design</h2>
-          <label class="field">
-            <span>Repeats per task and config</span>
-            <input v-model.number="repeats" type="number" min="1" max="20" />
-            <small class="faint">Agents are stochastic. 3+ repeats separate real differences from run-to-run noise and expose flaky tasks.</small>
-          </label>
-          <label class="field">
+    <div class="card step">
+      <div class="num">4</div>
+      <div class="body">
+        <h2>How many times should each task run?</h2>
+        <p class="hint">AI agents don't answer the same way every time. Running each task more than once shows what is real and what is luck.</p>
+        <div class="choices">
+          <button v-for="r in REPEAT_CHOICES" :key="r.n" type="button" class="choice" :class="{ on: repeats === r.n }" @click="repeats = r.n">
+            <strong>{{ r.label }}</strong>
+            <span class="small muted">{{ r.hint }}</span>
+          </button>
+        </div>
+        <details class="small" style="margin-top: 14px">
+          <summary class="muted">Optional: name and what you expect</summary>
+          <label class="field" style="margin-top: 10px">
             <span>Name</span>
             <input v-model="name" type="text" :placeholder="defaultName" />
           </label>
           <label class="field">
-            <span>Notes / hypothesis</span>
-            <textarea v-model="notes" rows="3" placeholder="e.g. Adding the company skills should fix the pricing and incident tasks without hurting the rest." />
+            <span>What do you expect to happen?</span>
+            <textarea v-model="notes" rows="2" placeholder="e.g. The company skills should fix the pricing and incident tasks without hurting the rest." />
           </label>
-        </div>
+        </details>
+      </div>
+    </div>
 
-        <div class="card">
-          <h2>Plan &amp; cost</h2>
-          <template v-if="estimate">
-            <div class="row" style="justify-content: space-between">
-              <span class="muted">Runs</span><strong class="tnum">{{ int(estimate.runs) }}</strong>
-            </div>
-            <div v-for="(p, i) in estimate.perArm" :key="p.configId" class="row small" style="justify-content: space-between">
-              <span class="row"><span class="swatch" :style="{ background: seriesColor(i) }" />{{ p.configId }}</span>
-              <span class="tnum">{{ p.runs }} runs · {{ usd(p.estUsd) }}</span>
-            </div>
-            <div class="row" style="justify-content: space-between; margin-top: 8px">
-              <span class="muted">Estimated total</span><strong class="tnum">{{ usd(estimate.totalUsd) }}</strong>
-            </div>
-            <p class="small faint">{{ estimate.assumptions }}</p>
-            <div v-if="!estimate.withinBudget" class="alert error small">Over the ${{ estimate.budgetUsd }} experiment budget (EXPERIMENT_BUDGET_USD).</div>
-          </template>
-          <p v-else class="small faint">Select a suite and at least two configs to see the plan.</p>
-          <div v-if="error" class="alert error small" style="margin: 10px 0">
-            {{ error }}
-            <ul v-if="errors.length"><li v-for="e in errors" :key="e">{{ e }}</li></ul>
-          </div>
-          <button class="btn primary" style="width: 100%; justify-content: center; margin-top: 8px" :disabled="!valid || submitting || (estimate !== null && !estimate.withinBudget)" @click="submit">
-            {{ submitting ? 'Starting…' : 'Start experiment' }}
-          </button>
+    <div class="card summary">
+      <div>
+        <template v-if="estimate">
+          <div class="big tnum">{{ int(estimate.runs) }} runs · about {{ usd(estimate.totalUsd) }}</div>
+          <div class="small muted">{{ taskCount }} tasks × 2 versions × {{ repeats }} {{ repeats === 1 ? 'time' : 'times' }}</div>
+          <div v-if="!estimate.withinBudget" class="alert error small" style="margin-top: 8px">This is over the ${{ estimate.budgetUsd }} spending limit. Use fewer tasks or fewer repeats.</div>
+        </template>
+        <div v-else class="muted">Choose both versions to see the size and cost.</div>
+        <div v-if="error" class="alert error small" style="margin-top: 8px">
+          {{ error }}
+          <ul v-if="errors.length"><li v-for="e in errors" :key="e">{{ e }}</li></ul>
         </div>
       </div>
+      <button class="btn primary go" :disabled="!valid || submitting || (estimate !== null && !estimate.withinBudget)" @click="submit">
+        {{ submitting ? 'Starting…' : 'Start experiment →' }}
+      </button>
     </div>
   </div>
 </template>
 
 <style scoped>
-.configs { display: grid; gap: 8px; }
-.cfg { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
-.cfg.on { border-color: var(--accent); background: var(--accent-soft); }
-.base { white-space: nowrap; }
+.narrow { max-width: 820px; }
+.step { display: flex; gap: 16px; }
+.step .num { flex: none; width: 30px; height: 30px; border-radius: 99px; background: var(--accent); color: #fff; font-weight: 700; display: grid; place-items: center; }
+.step .body { flex: 1; min-width: 0; }
+.step h2 { margin: 3px 0 2px; }
+.hint { margin: 0 0 10px; color: var(--text-secondary); font-size: 13px; }
+.desc { margin: 6px 0 0; }
+.old { color: var(--series-1); }
+.new { color: var(--series-2); }
+.changes { margin-top: 14px; padding: 12px 14px; border-radius: 8px; background: var(--accent-soft); }
+.changes ul { margin: 6px 0 0; padding-left: 18px; }
+.warn-text { margin: 8px 0 0; color: var(--text-primary); }
 .tasklist { display: grid; gap: 4px; margin-top: 8px; max-height: 260px; overflow: auto; }
+.choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.choice { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-1); color: var(--text-primary); font: inherit; cursor: pointer; }
+.choice.on { border-color: var(--accent); background: var(--accent-soft); outline: 1px solid var(--accent); }
+.summary { display: flex; justify-content: space-between; align-items: center; gap: 16px; position: sticky; bottom: 12px; border-color: var(--border-strong); }
+.summary .big { font-size: 18px; font-weight: 650; }
+.go { padding: 11px 20px; font-size: 15px; white-space: nowrap; }
+@media (max-width: 700px) { .choices { grid-template-columns: 1fr; } }
 </style>

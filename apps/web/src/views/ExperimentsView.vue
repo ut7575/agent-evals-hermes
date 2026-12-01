@@ -1,72 +1,82 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router';
+import type { ExperimentSummary } from '@evals/shared';
 import { api } from '../api';
 import { usePolled } from '../composables';
-import { ago, pp, seriesColor, usd } from '../format';
-import StatusPill from '../components/StatusPill.vue';
-import VerdictBadge from '../components/VerdictBadge.vue';
+import { ago } from '../format';
+import { points, verdictHeadline } from '../plain';
 
 const router = useRouter();
 const { data, error, loading } = usePolled(api.experiments, {
   shouldPoll: (xs) => xs.some((x) => x.status === 'running' || x.status === 'queued'),
   intervalMs: 4000,
 });
+
+const oldArm = (x: ExperimentSummary) => x.arms.find((a) => a.isBaseline) ?? x.arms[0];
+const newArms = (x: ExperimentSummary) => x.arms.filter((a) => a.id !== oldArm(x)?.id);
+const isLive = (x: ExperimentSummary) => x.status === 'running' || x.status === 'queued';
 </script>
 
 <template>
   <div class="page">
-    <div class="page-head">
+    <section class="hero card">
       <div>
-        <h1>Experiments</h1>
-        <p class="muted">Each experiment runs a task suite under two or more agent configurations and tells you which is better, and how sure we can be.</p>
+        <h1>Did your change make the agent better?</h1>
+        <p class="lead">
+          You changed something in your AI agent: its AI model, its skills, its memory or its tools.
+          This platform proves whether the <strong>new version</strong> really does better than the <strong>old version</strong>,
+          and tells you how sure you can be.
+        </p>
+        <ol class="steps">
+          <li><span>1</span><div><strong>Pick two versions</strong><br /><span class="muted small">the old one and the new one</span></div></li>
+          <li><span>2</span><div><strong>Both try the same tasks</strong><br /><span class="muted small">each answer is checked automatically</span></div></li>
+          <li><span>3</span><div><strong>Get a clear answer</strong><br /><span class="muted small">better, worse, or no clear winner yet</span></div></li>
+        </ol>
+        <p class="small faint" style="margin: 14px 0 0">
+          Hermes is the engine that runs the AI agent. This platform runs the experiment around it.
+        </p>
       </div>
-      <RouterLink to="/experiments/new" class="btn primary">+ New experiment</RouterLink>
-    </div>
+      <RouterLink to="/experiments/new" class="btn primary big">Start a new experiment →</RouterLink>
+    </section>
+
+    <h2 style="margin-top: 28px">Recent experiments</h2>
     <div v-if="error" class="alert error">{{ error }}</div>
-    <div class="card" style="padding: 6px 8px">
+    <div class="card" style="padding: 4px 8px">
       <div v-if="loading" class="empty">Loading…</div>
       <div v-else-if="!data?.length" class="empty">
-        No experiments yet. <RouterLink to="/experiments/new">Create the first one</RouterLink>; the mock configs work without an API key.
+        No experiments yet. <RouterLink to="/experiments/new">Start the first one</RouterLink>.
+        The "Mock" versions run offline, with no AI key needed.
       </div>
       <table v-else class="data">
         <thead>
           <tr>
             <th>Experiment</th>
-            <th>Arms</th>
-            <th>Status</th>
-            <th>Progress</th>
-            <th>Result (first candidate vs baseline)</th>
-            <th class="num">Cost</th>
-            <th>Created</th>
+            <th>Old version → New version</th>
+            <th>Result</th>
+            <th>Date</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="x in data" :key="x.id" class="clickable" @click="router.push(`/experiments/${x.id}`)">
-            <td>
-              <strong>{{ x.name }}</strong>
-              <div class="faint small">{{ x.suiteName }} · {{ x.repeats }}× repeats</div>
+            <td><strong>{{ x.name }}</strong></td>
+            <td class="small">
+              <span class="muted">{{ oldArm(x)?.label }}</span>
+              <span class="arrow">→</span>
+              <span>{{ newArms(x).map((a) => a.label).join(', ') }}</span>
             </td>
-            <td>
-              <div v-for="(a, i) in x.arms" :key="a.id" class="row small">
-                <span class="swatch" :style="{ background: seriesColor(i) }" />{{ a.label }}<span v-if="a.isBaseline" class="faint">(baseline)</span>
-              </div>
-            </td>
-            <td><StatusPill :status="x.status" /></td>
-            <td style="min-width: 140px">
-              <div class="progress">
-                <div :style="{ width: `${(100 * (x.progress.done - x.progress.errors)) / Math.max(1, x.progress.total)}%`, background: 'var(--series-1)' }" />
-                <div :style="{ width: `${(100 * x.progress.errors) / Math.max(1, x.progress.total)}%`, background: 'var(--warning)' }" />
-              </div>
-              <div class="small faint tnum">{{ x.progress.done }}/{{ x.progress.total }} runs<span v-if="x.progress.errors"> · {{ x.progress.errors }} infra errors</span></div>
-            </td>
-            <td>
-              <template v-if="x.headline">
-                <VerdictBadge :verdict="x.headline.verdict" />
-                <span class="tnum small" style="margin-left: 6px">{{ pp(x.headline.delta) }}</span>
+            <td style="white-space: nowrap">
+              <template v-if="isLive(x)">
+                <span class="pill info">◌ Running · {{ x.progress.done }} of {{ x.progress.total }} done</span>
               </template>
+              <template v-else-if="x.headline">
+                <span class="pill" :class="verdictHeadline(x.headline.verdict).tone">
+                  {{ verdictHeadline(x.headline.verdict).icon }} {{ verdictHeadline(x.headline.verdict, 'New version').text }}
+                </span>
+                <span class="small muted tnum" style="margin-left: 6px">{{ points(x.headline.delta) }}</span>
+              </template>
+              <span v-else-if="x.status === 'cancelled'" class="pill">Stopped</span>
               <span v-else class="faint">—</span>
             </td>
-            <td class="num">{{ usd(x.costUsd) }}</td>
             <td class="small muted">{{ ago(x.createdAt) }}</td>
           </tr>
         </tbody>
@@ -74,3 +84,16 @@ const { data, error, loading } = usePolled(api.experiments, {
     </div>
   </div>
 </template>
+
+<style scoped>
+.hero { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 26px 28px; }
+.hero h1 { font-size: 26px; }
+.lead { font-size: 15px; max-width: 720px; margin: 8px 0 18px; color: var(--text-secondary); }
+.steps { list-style: none; padding: 0; margin: 0; display: flex; gap: 28px; flex-wrap: wrap; }
+.steps li { display: flex; gap: 10px; align-items: flex-start; }
+.steps li > span { flex: none; width: 26px; height: 26px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); font-weight: 700; display: grid; place-items: center; }
+.big { padding: 12px 20px; font-size: 15px; white-space: nowrap; }
+.arrow { margin: 0 6px; color: var(--text-tertiary); }
+.pill.neutral { background: var(--neutral-soft); }
+@media (max-width: 800px) { .hero { flex-direction: column; align-items: flex-start; } }
+</style>
