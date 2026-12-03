@@ -1,0 +1,9 @@
+id: free-no-terminal
+name: Nemotron 3 Ultra (free) · no terminal
+description: >
+  Same as free-baseline with the terminal tool removed (file tools only). Used to check that the
+  platform detects a change that makes the agent worse.
+provider: openrouter
+model: nvidia/nemotron-3-ultra-550b-a55b:free
+toolsets: [file]
+maxTurns: 8

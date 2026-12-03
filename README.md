@@ -19,7 +19,18 @@ memory, did the agent get better, worse, or stay the same, and how sure are we?*
   the full tool-call trace, the model transcript, the files the agent wrote, and the same task under the
   other config.
 
-> **Real experiment result:** see [docs/EXPERIMENT.md](docs/EXPERIMENT.md). It is also preloaded into the UI on first start.
+> **Real experiment** ([docs/EXPERIMENT.md](docs/EXPERIMENT.md)): three single-change comparisons on real
+> Hermes runs (free Nemotron model). Each is one task, so the platform reports it as an *early result, not
+> proven yet*:
+>
+> | Change | Target task | Old → New |
+> |---|---|---|
+> | + company skills | Quote a parcel with Quokka Freight pricing | ✕ → ✓ (opened `qf-pricing`, answered 58.60) |
+> | + seeded memory | Recall the payments service key | ✕ → ✓ (answered PAY-7781 from memory, no tool calls) |
+> | − terminal tool | Fix failing unit tests | ✓ → ✕ (edited blind, ran out of steps) |
+>
+> The results are committed in `results/` and imported into the UI on first start, so they can be
+> inspected without a key.
 
 ## Quick start (one command)
 
@@ -33,7 +44,7 @@ docker compose up --build     # → http://localhost:3000
 The first build takes about 5 minutes, because it installs Hermes Agent from its lockfile at a pinned
 commit. Without a key you can still:
 
-- browse the committed real experiment;
+- browse the three committed real experiments (every run, trace and check);
 - run the **mock** configs (`mock-weak` vs `mock-strong`), which exercise the whole pipeline offline at no cost.
 
 Real Hermes configs fail fast as *infrastructure errors* until a key is set.
@@ -147,12 +158,16 @@ memory: { enabled: false }                 # or enabled: true + notes/userProfil
 8. The **sample suite describes a fictional company** (Quokka Freight), so that skill-dependent tasks
    cannot be solved from a model's pre-training.
 
-## Documentation
+## Deliverables
 
-- [docs/DESIGN.md](docs/DESIGN.md): architecture and key decisions
-- [docs/LIMITS.md](docs/LIMITS.md): known limits
-- [docs/COSTS.md](docs/COSTS.md): approximate running costs
-- [docs/EXPERIMENT.md](docs/EXPERIMENT.md): results of the real experiment
+| # | Deliverable | Where |
+|---|---|---|
+| 1 | Source code and README | this repository |
+| 2 | Design document: architecture and key decisions | [docs/DESIGN.md](docs/DESIGN.md) |
+| 3 | Known limits | [docs/LIMITS.md](docs/LIMITS.md) |
+| 4 | Approximate costs | [docs/COSTS.md](docs/COSTS.md) |
+| 5 | Results of a real experiment | [docs/EXPERIMENT.md](docs/EXPERIMENT.md), raw data in [results/](results/) |
+| 6 | Video of the working system | _link to be added_ |
 
 ## API (selection)
 

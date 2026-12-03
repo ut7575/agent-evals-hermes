@@ -7,6 +7,16 @@ These are honest limits of v1, grouped by what they affect. Most have a clear ne
   reliably detect pass-rate differences of roughly 20–30 pp. The UI states this minimum detectable effect
   on every comparison, so smaller real effects show up as "no detectable difference". Next step: suites
   of 50 to 200 tasks.
+- **The skill and memory groups are too small for a firm verdict on their own.** The paired sign-flip
+  test needs at least 6 tasks that change, all in one direction, to reach p < 0.05 (2/2⁶). The sample
+  suite has 4 skill-dependent and 3 memory-dependent tasks, and the other 7 are meant *not* to change.
+  So an experiment on skills or memory alone can show the right pattern but cannot prove it, even with
+  repeats or a paid model. Repeats reduce noise within a task but do not add tasks. The real experiment
+  ([EXPERIMENT.md](EXPERIMENT.md)) ran one task per comparison and is reported as an early result for
+  this reason. Next step: at least 8 tasks per group.
+- **Free-tier experiments are tiny.** Without purchased OpenRouter credits, free models allow about 50
+  requests a day, which is about 10 agent runs. That is enough to check a mechanism, not to measure an
+  effect.
 - **Pass rate is the only decision metric.** Cost, latency and partial-credit score are reported but are
   not part of the verdict. There is no multi-objective view such as "better by 10 pp at 3× the cost". A
   reviewer has to weigh those numbers manually.
