@@ -5,7 +5,7 @@ These are honest limits of v1, grouped by what they affect. Most have a clear ne
 ## Validity of conclusions
 - **Small suites give wide intervals.** The sample suite has 14 tasks. A paired design over 14 tasks can
   reliably detect pass-rate differences of roughly 20–30 pp. The UI states this minimum detectable effect
-  on every comparison, so smaller real effects show up as "no detectable difference". Next step: suites
+  on every comparison, so smaller real effects show up as "No clear winner yet". Next step: suites
   of 50 to 200 tasks.
 - **The skill and memory groups are too small for a firm verdict on their own.** The paired sign-flip
   test needs at least 6 tasks that change, all in one direction, to reach p < 0.05 (2/2⁶). The sample

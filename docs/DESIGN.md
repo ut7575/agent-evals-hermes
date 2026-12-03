@@ -227,6 +227,12 @@ Each decision gives the choice, the reason, the alternatives considered, and the
 - **Verdict.** *Better* or *Worse* only when the adjusted p is below 0.05 **and** the CI excludes 0, with
   at least 5 paired tasks. Otherwise the verdict is *No clear winner yet*, reported together with the
   **minimum detectable effect** (≈ 2.8·σ_d/√n). "We can't tell yet" is reported as precisely as a win.
+- **Too few tasks.** With fewer than 5 paired tasks there is no verdict and no p-value. The UI still
+  states the observed direction ("did better in this small test") with an *Early result · not proven
+  yet* label, and the experts view shows no interval from a single task.
+- **Power of the sample suite.** The sign-flip test can only reach p < 0.05 when at least 6 tasks change
+  (2/2⁶). The suite has 4 skill and 3 memory tasks, so it can show those effects but not prove them on
+  their own (LIMITS.md, EXPERIMENT.md §4).
 - **Why.** Treating 84 runs as 84 independent samples overstates confidence, because repeats of one task
   are correlated. Pairing removes task difficulty from the comparison. The permutation test needs no
   normality assumption, which matters for differences bounded in [−1, 1] with many ties.
@@ -280,8 +286,9 @@ That is simpler, but any drift during the experiment gets attributed to the chan
 
 ### 5.10 Plain-language UI, answer first
 - **Choice.** The UI is built around the product question, not the statistics. Results lead with:
-  - the answer ("The new version is better", "… is worse", "No clear winner yet");
-  - a two-bar scoreboard;
+  - the answer ("The new version is better", "… is worse", "No clear winner yet", or with too few tasks
+    "did better / worse in this small test" plus an *Early result · not proven yet* label);
+  - a scoreboard bar per version, split into passed and failed so a 0% version is still visible;
   - a *How sure are we?* meter, which phrases the p-value as odds of luck ("a gap like this could come
     from luck about 1 in 4 times; we need less than 1 in 20");
   - *What should I do?*, which phrases the MDE as a next step;
@@ -295,6 +302,8 @@ That is simpler, but any drift during the experiment gets attributed to the chan
   misread is worse than no verdict.
 - **Alternative.** A metrics dashboard with tables of p-values. That is accurate, but it hides the
   answer. That was this UI's first version, and users found it hard to read.
+- **Choosing tasks.** The create form defaults to all tasks. Unticking *Use all tasks* opens a picker
+  grouped like the Tasks page, with Select all / Clear all and a toggle per group.
 - **Cost.** The create form compares exactly two versions. The API still accepts up to six (with Holm),
   and the Results screen labels extra versions *Version B, C, …*.
 
@@ -309,8 +318,8 @@ That is simpler, but any drift during the experiment gets attributed to the chan
 
 ## 6. Scale, latency and cost
 
-- **Latency per run:** about 4 s of driver startup plus model time. Typical runs take 10–90 s; the
-  measured median on the free-model pilot was about 42 s.
+- **Latency per run:** about 4 s of driver startup plus model time. Typical runs take 10–120 s. In the real
+  experiment, runs took 20 s to 2 min 4 s, with a median of about 56 s (EXPERIMENT.md).
 - **Throughput:** `RUNNER_CONCURRENCY` (default 4) agents per instance. An 84-run experiment (14 tasks ×
   2 versions × 3 repeats) takes roughly 10–20 minutes. It scales linearly with more worker instances
   until the provider's rate limits bind. A 429 is retried with backoff and never counted as a failure.
@@ -376,7 +385,8 @@ That is simpler, but any drift during the experiment gets attributed to the chan
   check descriptions).
 - **End to end:** the offline mock versions run a full experiment (84 runs) through the real queue,
   sandbox, graders and analysis without an API key. Real Hermes runs were verified with a free
-  OpenRouter model.
+  OpenRouter model (EXPERIMENT.md). The committed result bundles were checked to import into an empty
+  database on first start.
 
 ## 11. Extending
 - **New grader:** add a schema to `GraderSpecSchema` (shared), a `case` in `graders.ts`, a plain

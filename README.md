@@ -13,8 +13,9 @@ memory, did the agent get better, worse, or stay the same, and how sure are we?*
   queue with retries for infrastructure failures only.
 - **Verdict with confidence.** The comparison is paired by task. You get a bootstrap CI on the
   pass-rate difference, an exact permutation p-value, a Holm correction across arms and the minimum
-  detectable effect. The answer is *Better*, *Worse* or *No detectable difference*, never just two
-  percentages side by side.
+  detectable effect. The answer reads "The new version is better", "… is worse" or "No clear winner
+  yet", never just two percentages side by side. With fewer than 5 tasks it shows what happened, labelled
+  *Early result · not proven yet*.
 - **Run inspector.** For any run you can see why it passed or failed: each grader's reason and evidence,
   the full tool-call trace, the model transcript, the files the agent wrote, and the same task under the
   other config.
@@ -47,6 +48,10 @@ commit. Without a key you can still:
 - browse the three committed real experiments (every run, trace and check);
 - run the **mock** configs (`mock-weak` vs `mock-strong`), which exercise the whole pipeline offline at no cost.
 
+With a key but no purchased credits, use the `free-*` versions (`free-baseline`, `free-skills`,
+`free-memory`, `free-no-terminal`). They run a free model, limited to about 50 requests (about 10 runs)
+a day. The `haiku-*` and `nano-*` versions need credits.
+
 Real Hermes configs fail fast as *infrastructure errors* until a key is set.
 
 ### Run an experiment
@@ -54,13 +59,23 @@ The UI has four screens, all in plain language:
 
 1. **Experiments (home).** What the platform is for, plus recent experiments with a one-line result
    ("New version is better", "No clear winner yet").
-2. **New experiment.** Four questions: the *old version*, the *new version* (the page lists what you
-   changed), the tasks, and how many times to run each task (3 is recommended). The run count and an
-   estimated cost appear before you start; `EXPERIMENT_BUDGET_USD` sets a hard cap.
-3. **Results.** The answer first ("Is the new version better?"), a two-bar scoreboard, a *How sure are
-   we?* meter (the p-value phrased as odds of luck), and *What should I do?*. Below it come the task-by-task
-   table ("Fixed by new version", "Broken by new version", …), then cost and speed. The full statistics
-   (confidence intervals, p-values, minimum detectable effect, forest plots) sit in **Details for experts**.
+2. **New experiment.** Four questions:
+   - the *old version*;
+   - the *new version* (the page lists what you changed, and warns if you changed more than one thing);
+   - the tasks: all of them, or untick *Use all tasks* and pick some, with Select all / Clear all and
+     one-click task groups;
+   - how many times to run each task (3 is recommended).
+
+   The run count and an estimated cost appear before you start; `EXPERIMENT_BUDGET_USD` sets a hard cap.
+3. **Results.** The answer first ("Is the new version better?"), then:
+   - a scoreboard bar per version, split into passed and failed;
+   - a *How sure are we?* meter (the p-value phrased as odds of luck);
+   - *What should I do?*;
+   - the task-by-task table ("Fixed by new version", "Broken by new version", …);
+   - cost and speed.
+
+   The full statistics (confidence intervals, p-values, minimum detectable effect, forest plots) sit in
+   **Details for experts**. Add `#experts` to the address to open that section directly.
 4. **One run.** Passed or failed and why, then what we asked, what the agent answered, how we checked it,
    and every step it took. One click jumps to the same task run by the other version.
 
@@ -74,7 +89,7 @@ Real Hermes runs in local dev need a Hermes install. Set `HERMES_PYTHON` to its 
 (the driver is `runtime/hermes_driver.py`). Mock configs need nothing.
 
 ```bash
-npm test          # 84 tests: statistics, graders, adapter/sandbox, suite self-test, UI formatting
+npm test          # 90 tests: statistics, graders, adapter/sandbox, suite self-test, UI wording
 npm run typecheck
 ```
 
@@ -106,14 +121,30 @@ fixtures:
   - { path: sales.csv, from: fixtures/sales.csv }
 graders:
   - type: json                      # reads a file the agent wrote
+    name: totals and top region     # shown on the Run screen as the check's name
     file: summary.json
     required: true                  # failing it fails the run regardless of other graders
     tolerance: 0.011
     expect: { total_revenue: 85431.22, top_region: Central }
-  - type: command                   # hidden checks live outside the agent's workspace
-    run: python3 "$SUITE_DIR/checks/verify.py"
-passThreshold: 1.0                  # weighted score needed to pass (default: every grader)
+  - type: json
+    name: per-region revenue
+    file: summary.json
+    tolerance: 0.011
+    expect: { by_region.Central: 24294.28, by_region.East: 16487.92 }   # …and the other regions
 ```
+
+Hidden checks live outside the agent's workspace and are run by a `command` grader, for example in
+`code-parse-duration.yaml`:
+
+```yaml
+  - type: command
+    name: hidden tests pass
+    run: cp "$SUITE_DIR/checks/test_duration.py" ./_hidden_test_duration.py && python3 -m unittest -v _hidden_test_duration
+    required: true
+```
+
+A task passes when every `required` grader passes and the weighted score reaches `passThreshold` (the
+suite default is 1.0, i.e. every grader).
 
 Grader types: `contains`, `not_contains`, `regex`, `exact`, `numeric`, `json`, `file_exists`, `command`,
 `tool_called`, `tool_budget`, `llm_judge`. Each one returns a score from 0 to 1, pass/fail, a one-line
