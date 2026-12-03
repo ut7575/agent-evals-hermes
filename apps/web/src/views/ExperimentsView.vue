@@ -69,10 +69,12 @@ const isLive = (x: ExperimentSummary) => x.status === 'running' || x.status === 
                 <span class="pill info">◌ Running · {{ x.progress.done }} of {{ x.progress.total }} done</span>
               </template>
               <template v-else-if="x.headline">
-                <span class="pill" :class="verdictHeadline(x.headline.verdict).tone">
-                  {{ verdictHeadline(x.headline.verdict).icon }} {{ verdictHeadline(x.headline.verdict, 'New version').text }}
+                <span class="pill" :class="verdictHeadline(x.headline.verdict, 'New version', x.headline.delta).tone">
+                  {{ verdictHeadline(x.headline.verdict, 'New version', x.headline.delta).icon }}
+                  {{ verdictHeadline(x.headline.verdict, 'New version', x.headline.delta).text }}
                 </span>
-                <span class="small muted tnum" style="margin-left: 6px">{{ points(x.headline.delta) }}</span>
+                <span v-if="verdictHeadline(x.headline.verdict, 'New version', x.headline.delta).early" class="small faint" style="margin-left: 6px">early result</span>
+                <span v-if="!verdictHeadline(x.headline.verdict, 'New version', x.headline.delta).early" class="small muted tnum" style="margin-left: 6px">{{ points(x.headline.delta) }}</span>
               </template>
               <span v-else-if="x.status === 'cancelled'" class="pill">Stopped</span>
               <span v-else class="faint">—</span>

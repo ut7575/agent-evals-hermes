@@ -7,16 +7,29 @@ import { isNum } from './format';
 
 export type Tone = 'good' | 'bad' | 'neutral' | 'warn';
 
-export function verdictHeadline(v: Verdict, newName = 'The new version'): { text: string; tone: Tone; icon: string } {
+/**
+ * The headline answer. With too few tasks for a verdict we still say what happened ("did better in this
+ * small test") and flag it as early, rather than hiding the observed outcome behind "not enough data".
+ */
+export function verdictHeadline(
+  v: Verdict,
+  newName = 'The new version',
+  delta?: number | null,
+): { text: string; tone: Tone; icon: string; early: boolean } {
+  if (v === 'insufficient_data' && isNum(delta)) {
+    if (delta > 0) return { text: `${newName} did better in this small test`, tone: 'good', icon: '▲', early: true };
+    if (delta < 0) return { text: `${newName} did worse in this small test`, tone: 'bad', icon: '▼', early: true };
+    return { text: 'No difference in this small test', tone: 'neutral', icon: '≈', early: true };
+  }
   switch (v) {
     case 'better':
-      return { text: `${newName} is better`, tone: 'good', icon: '▲' };
+      return { text: `${newName} is better`, tone: 'good', icon: '▲', early: false };
     case 'worse':
-      return { text: `${newName} is worse`, tone: 'bad', icon: '▼' };
+      return { text: `${newName} is worse`, tone: 'bad', icon: '▼', early: false };
     case 'no_detectable_difference':
-      return { text: 'No clear winner yet', tone: 'neutral', icon: '≈' };
+      return { text: 'No clear winner yet', tone: 'neutral', icon: '≈', early: false };
     default:
-      return { text: 'Not enough results yet', tone: 'warn', icon: '?' };
+      return { text: 'Not enough results yet', tone: 'warn', icon: '?', early: false };
   }
 }
 
@@ -53,7 +66,13 @@ export function oneIn(p: number): string | null {
 export function sureness(c: Pick<Comparison, 'verdict' | 'pValueAdjusted' | 'pairedTasks'>): Sureness {
   const p = c.pValueAdjusted;
   if (c.verdict === 'insufficient_data') {
-    return { level: 'too_early', label: 'Too early to say', bars: 0, explain: `Only ${c.pairedTasks} task(s) have results for both versions. We need at least 5.` };
+    const n = c.pairedTasks;
+    return {
+      level: 'too_early',
+      label: 'Too early to be sure',
+      bars: 0,
+      explain: `This is based on only ${n} ${n === 1 ? 'task' : 'tasks'}. A result from so few tasks could be luck, so it is not proven yet. A firm answer needs at least 5 tasks, and at least 6 that change to call a winner.`,
+    };
   }
   const odds = oneIn(p);
   if (c.verdict === 'better' || c.verdict === 'worse') {
@@ -86,6 +105,8 @@ export function sureness(c: Pick<Comparison, 'verdict' | 'pValueAdjusted' | 'pai
 export function nextStep(c: Pick<Comparison, 'verdict' | 'minDetectableEffect' | 'pairedTasks'>, repeats: number): string {
   if (c.verdict === 'better') return 'You can ship the new version. Check the cost and speed below first.';
   if (c.verdict === 'worse') return 'Do not ship the new version. Open the tasks it broke to see why.';
+  if (c.verdict === 'insufficient_data')
+    return 'Click the results in "Task by task" to see what the change did. To prove it in general, run the same two versions on at least 6 tasks.';
   const mde = isNum(c.minDetectableEffect) ? Math.round(c.minDetectableEffect * 100) : null;
   const size = mde ? ` Right now this test can only spot gaps bigger than about ${mde} points.` : '';
   const more = repeats < 3 ? 'Run it again with more tasks or with each task repeated 3 times' : 'Add more tasks';

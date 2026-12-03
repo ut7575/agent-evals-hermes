@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import type { AgentConfigDto, CostEstimate, CreateExperimentInput, SuiteDetail, SuiteSummary } from '@evals/shared';
 import { api, ApiError } from '../api';
 import { int, usd } from '../format';
-import { configChanges } from '../plain';
+import { CATEGORY_LABEL, configChanges, TASK_GROUPS } from '../plain';
 
 const router = useRouter();
 const route = useRoute();
@@ -46,6 +46,26 @@ const changes = computed(() => (oldC.value && newC.value ? configChanges(oldC.va
 const optionLabel = (c: AgentConfigDto) => (c.provider === 'mock' ? `${c.name} (offline demo)` : c.name);
 
 const defaultName = computed(() => (oldC.value && newC.value ? `${newC.value.name} vs ${oldC.value.name}` : 'New experiment'));
+/** Tasks grouped by purpose (same groups as the Tasks page), for quick selection. */
+const taskGroups = computed(() => {
+  const tasks = suite.value?.tasks ?? [];
+  const known = new Set(TASK_GROUPS.flatMap((g) => g.categories ?? []));
+  return TASK_GROUPS.map((g) => {
+    const ts = tasks.filter((t) => (g.categories ? g.categories.includes(t.category) : !known.has(t.category)));
+    return { ...g, tasks: ts, ids: ts.map((t) => t.id) };
+  }).filter((g) => g.tasks.length);
+});
+const groupState = (ids: string[]) => {
+  const on = ids.filter((id) => taskIds.value.includes(id)).length;
+  return on === 0 ? 'none' : on === ids.length ? 'all' : 'some';
+};
+function toggleGroup(ids: string[]) {
+  taskIds.value =
+    groupState(ids) === 'all' ? taskIds.value.filter((id) => !ids.includes(id)) : [...new Set([...taskIds.value, ...ids])];
+}
+const selectAll = () => (taskIds.value = suite.value?.tasks.map((t) => t.id) ?? []);
+const clearAll = () => (taskIds.value = []);
+
 const taskCount = computed(() => (allTasks.value ? (suite.value?.tasks.length ?? 0) : taskIds.value.length));
 const input = computed<CreateExperimentInput>(() => ({
   name: name.value || defaultName.value,
@@ -154,10 +174,30 @@ const REPEAT_CHOICES = [
         </select>
         <p v-if="suite" class="small muted desc">{{ suite.description }}</p>
         <label class="row small" style="margin-top: 8px"><input v-model="allTasks" type="checkbox" /> Use all tasks</label>
-        <div v-if="!allTasks && suite" class="tasklist">
-          <label v-for="t in suite.tasks" :key="t.id" class="row small">
-            <input v-model="taskIds" type="checkbox" :value="t.id" /> {{ t.title }} <span class="tag">{{ t.category }}</span>
-          </label>
+        <div v-if="!allTasks && suite" class="picker">
+          <div class="pick-bar small">
+            <strong class="tnum">{{ taskIds.length }} of {{ suite.tasks.length }} selected</strong>
+            <span class="spacer" />
+            <button type="button" class="btn sm" :disabled="taskIds.length === suite.tasks.length" @click="selectAll">Select all</button>
+            <button type="button" class="btn sm" :disabled="!taskIds.length" @click="clearAll">Clear all</button>
+          </div>
+          <div class="tasklist">
+            <div v-for="g in taskGroups" :key="g.key" class="pick-group">
+              <label class="row small group-head">
+                <input
+                  type="checkbox"
+                  :checked="groupState(g.ids) === 'all'"
+                  :indeterminate="groupState(g.ids) === 'some'"
+                  @change="toggleGroup(g.ids)"
+                />
+                <strong>{{ g.title }}</strong> <span class="faint">({{ g.ids.length }})</span>
+              </label>
+              <label v-for="t in g.tasks" :key="t.id" class="row small task-row">
+                <input v-model="taskIds" type="checkbox" :value="t.id" /> {{ t.title }}
+                <span v-if="!g.categories" class="tag">{{ CATEGORY_LABEL[t.category] ?? t.category }}</span>
+              </label>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -194,7 +234,9 @@ const REPEAT_CHOICES = [
           <div class="small muted">{{ taskCount }} tasks × 2 versions × {{ repeats }} {{ repeats === 1 ? 'time' : 'times' }}</div>
           <div v-if="!estimate.withinBudget" class="alert error small" style="margin-top: 8px">This is over the ${{ estimate.budgetUsd }} spending limit. Use fewer tasks or fewer repeats.</div>
         </template>
-        <div v-else class="muted">Choose both versions to see the size and cost.</div>
+        <div v-else class="muted">
+          {{ !oldId || !newId ? 'Choose both versions to see the size and cost.' : !taskCount ? 'Tick at least one task to see the size and cost.' : 'Working out the size and cost…' }}
+        </div>
         <div v-if="error" class="alert error small" style="margin-top: 8px">
           {{ error }}
           <ul v-if="errors.length"><li v-for="e in errors" :key="e">{{ e }}</li></ul>
@@ -220,7 +262,12 @@ const REPEAT_CHOICES = [
 .changes { margin-top: 14px; padding: 12px 14px; border-radius: 8px; background: var(--accent-soft); }
 .changes ul { margin: 6px 0 0; padding-left: 18px; }
 .warn-text { margin: 8px 0 0; color: var(--text-primary); }
-.tasklist { display: grid; gap: 4px; margin-top: 8px; max-height: 260px; overflow: auto; }
+.picker { margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.pick-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--surface-2); border-bottom: 1px solid var(--border); }
+.tasklist { display: grid; gap: 10px; padding: 10px 12px; max-height: 340px; overflow: auto; }
+.pick-group { display: grid; gap: 4px; }
+.group-head { margin-bottom: 2px; }
+.task-row { padding-left: 22px; }
 .choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .choice { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-1); color: var(--text-primary); font: inherit; cursor: pointer; }
 .choice.on { border-color: var(--accent); background: var(--accent-soft); outline: 1px solid var(--accent); }

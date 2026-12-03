@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import type { Comparison, TaskArmCell, TaskBreakdownRow } from '@evals/shared';
 import { api } from '../api';
 import { usePolled } from '../composables';
@@ -11,7 +11,10 @@ import DeltaChart from '../components/DeltaChart.vue';
 import ForestPlot from '../components/ForestPlot.vue';
 
 const props = defineProps<{ id: string }>();
+/** Same threshold the backend uses before it will call a winner (MIN_PAIRED_TASKS). */
+const MIN_TASKS = 5;
 const router = useRouter();
+const route = useRoute();
 const { data: x, error, refresh } = usePolled(() => api.experiment(props.id), {
   shouldPoll: (d) => d.status === 'running' || d.status === 'queued',
 });
@@ -28,7 +31,15 @@ const roleName = (armId: string) => {
   if (candidates.value.length <= 1) return 'New version';
   return `Version ${String.fromCharCode(66 + candidates.value.findIndex((a) => a.id === armId))}`;
 };
-const tries = computed(() => (x.value?.repeats === 1 ? 'tasks' : 'tries'));
+/** Headline for one comparison; shows the observed direction (marked early) when there are too few tasks. */
+const head = (c: Comparison) => verdictHeadline(c.verdict, `The ${roleName(c.candidateArmId).toLowerCase()}`, c.passRateDelta.estimate);
+const passedPct = (id: string) => (statsFor(id)?.passRate.estimate ?? 0) * 100;
+const failedPct = (id: string) => {
+  const s = statsFor(id);
+  return s && s.n ? ((s.n - s.passes) / s.n) * 100 : 0;
+};
+const tries = (n: number | undefined) => (x.value?.repeats === 1 ? (n === 1 ? 'task' : 'tasks') : n === 1 ? 'try' : 'tries');
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 const diffConfigs = computed(() => x.value?.arms.map((a) => ({ label: `${roleName(a.id)}: ${a.label}`, config: a.configSnapshot })) ?? []);
 const changesFor = (c: Comparison) => {
@@ -80,7 +91,7 @@ async function remove() {
         <div>
           <h1>{{ x.name }}</h1>
           <p class="muted small">
-            {{ x.tasks.length }} tasks · each task ran {{ x.repeats === 1 ? 'once' : `${x.repeats} times` }} per version ·
+            {{ plural(x.tasks.length, 'task', 'tasks') }} · each task ran {{ x.repeats === 1 ? 'once' : `${x.repeats} times` }} per version ·
             {{ x.progress.total }} runs · cost {{ usd(x.costUsd) }} · {{ ago(x.createdAt) }}
           </p>
         </div>
@@ -107,11 +118,12 @@ async function remove() {
       </div>
 
       <!-- THE ANSWER -->
-      <section v-for="c in x.comparisons" :key="c.candidateArmId" class="card answer" :class="verdictHeadline(c.verdict).tone">
+      <section v-for="c in x.comparisons" :key="c.candidateArmId" class="card answer" :class="[head(c).tone, { early: head(c).early }]">
         <div class="q">Is the {{ roleName(c.candidateArmId).toLowerCase() }} better than the old version?</div>
         <div class="verdict">
-          <span class="icon">{{ verdictHeadline(c.verdict).icon }}</span>
-          {{ verdictHeadline(c.verdict, `The ${roleName(c.candidateArmId).toLowerCase()}`).text }}
+          <span class="icon">{{ head(c).icon }}</span>
+          <span>{{ head(c).text }}</span>
+          <span v-if="head(c).early" class="pill warn early-pill">Early result · not proven yet</span>
         </div>
 
         <div class="score">
@@ -120,15 +132,22 @@ async function remove() {
               <span class="role" :style="{ color: seriesColor(armIndex(id)) }">{{ roleName(id) }}</span>
               <span class="small muted">{{ arm(id)?.label }}</span>
             </div>
-            <div class="bar"><span :style="{ width: `${(statsFor(id)?.passRate.estimate ?? 0) * 100}%`, background: seriesColor(armIndex(id)) }" /></div>
+            <div class="bar" :title="`${statsFor(id)?.passes} passed, ${(statsFor(id)?.n ?? 0) - (statsFor(id)?.passes ?? 0)} failed`">
+              <span class="pass" :style="{ width: `${passedPct(id)}%`, background: seriesColor(armIndex(id)) }" />
+              <span class="fail" :style="{ width: `${failedPct(id)}%` }" />
+            </div>
             <div class="val tnum">
               <strong>{{ pct(statsFor(id)?.passRate.estimate) }}</strong>
-              <span class="small muted">{{ statsFor(id)?.passes }} of {{ statsFor(id)?.n }} {{ tries }} passed</span>
+              <span class="small muted">{{ statsFor(id)?.passes }} of {{ statsFor(id)?.n }} {{ tries(statsFor(id)?.n) }} passed</span>
             </div>
+          </div>
+          <div class="legend small">
+            <span><i class="sw pass" />Passed</span>
+            <span><i class="sw fail" />Failed</span>
           </div>
           <div class="diff small">
             Difference: <strong class="tnum">{{ points(c.passRateDelta.estimate) }}</strong>
-            · {{ c.wins }} task(s) got better · {{ c.losses }} got worse · {{ c.ties }} stayed the same
+            · {{ plural(c.wins, 'task', 'tasks') }} got better · {{ c.losses }} got worse · {{ c.ties }} stayed the same
           </div>
         </div>
 
@@ -209,7 +228,7 @@ async function remove() {
       </section>
 
       <!-- EXPERTS -->
-      <details class="card experts">
+      <details id="experts" class="card experts" :open="route.hash === '#experts'">
         <summary><strong>Details for experts</strong> <span class="small muted">(statistics, confidence ranges, full setup)</span></summary>
 
         <div v-for="c in x.comparisons" :key="c.candidateArmId" style="margin-top: 16px">
@@ -217,23 +236,33 @@ async function remove() {
           <p class="small">{{ c.summary }}</p>
           <div class="grid grid-2" style="align-items: center">
             <div>
-              <DeltaChart :delta="c.passRateDelta" :mde="c.minDetectableEffect" :color="seriesColor(armIndex(c.candidateArmId))" />
-              <p class="small faint" style="margin: 2px 0 0">Dot: observed difference. Bar: 95% CI (paired bootstrap over tasks). Grey band: smallest effect this design can reliably detect (±{{ pct(c.minDetectableEffect) }}).</p>
+              <DeltaChart :delta="c.passRateDelta" :mde="c.pairedTasks >= MIN_TASKS ? c.minDetectableEffect : undefined" :color="seriesColor(armIndex(c.candidateArmId))" />
+              <p class="small faint" style="margin: 2px 0 0">Dot: observed difference. Bar: 95% CI (paired bootstrap over tasks). <template v-if="c.pairedTasks >= MIN_TASKS">Grey band: smallest effect this design can reliably detect (±{{ pct(c.minDetectableEffect) }}).</template></p>
             </div>
             <div class="kv small">
               <div><span>Paired tasks</span><strong>{{ c.pairedTasks }}</strong></div>
-              <div><span>Δ pass rate (95% CI)</span><strong>{{ pp(c.passRateDelta.estimate) }} [{{ pp(c.passRateDelta.low, 0) }}, {{ pp(c.passRateDelta.high, 0) }}]</strong></div>
-              <div><span>Sign-flip permutation test</span><strong>{{ pValue(c.pValue) }}<template v-if="x.comparisons.length > 1"> · Holm {{ pValue(c.pValueAdjusted) }}</template></strong></div>
-              <div><span>Minimum detectable effect</span><strong>{{ pct(c.minDetectableEffect) }}</strong></div>
-              <div><span>Mean score Δ (partial credit)</span><strong>{{ pp(c.scoreDelta.estimate) }} [{{ pp(c.scoreDelta.low, 0) }}, {{ pp(c.scoreDelta.high, 0) }}]</strong></div>
+              <div>
+                <span>Δ pass rate (95% CI)</span>
+                <strong>{{ pp(c.passRateDelta.estimate) }} <template v-if="c.pairedTasks >= 2">[{{ pp(c.passRateDelta.low, 0) }}, {{ pp(c.passRateDelta.high, 0) }}]</template><span v-else class="faint">(no interval from 1 task)</span></strong>
+              </div>
+              <div>
+                <span>Sign-flip permutation test</span>
+                <strong v-if="c.pairedTasks >= MIN_TASKS">{{ pValue(c.pValue) }}<template v-if="x.comparisons.length > 1"> · Holm {{ pValue(c.pValueAdjusted) }}</template></strong>
+                <strong v-else class="faint">not run (needs ≥ {{ MIN_TASKS }} paired tasks)</strong>
+              </div>
+              <div><span>Minimum detectable effect</span><strong>{{ pct(c.minDetectableEffect) }}<span v-if="c.pairedTasks < MIN_TASKS" class="faint"> (rough, few tasks)</span></strong></div>
+              <div>
+                <span>Mean score Δ (partial credit)</span>
+                <strong>{{ pp(c.scoreDelta.estimate) }} <template v-if="c.pairedTasks >= 2">[{{ pp(c.scoreDelta.low, 0) }}, {{ pp(c.scoreDelta.high, 0) }}]</template></strong>
+              </div>
               <div><span>Cost / latency Δ per run</span><strong>{{ c.costDeltaPerRunUsd >= 0 ? '+' : '−' }}{{ usd(Math.abs(c.costDeltaPerRunUsd)) }} · {{ c.latencyDeltaP50Ms >= 0 ? '+' : '−' }}{{ ms(Math.abs(c.latencyDeltaP50Ms)) }}</strong></div>
             </div>
           </div>
         </div>
 
         <div class="grid grid-2" style="margin-top: 18px">
-          <ForestPlot :stats="x.stats" metric="passRate" title="Run pass rate (Wilson 95% CI)" />
-          <ForestPlot :stats="x.stats" metric="meanScore" title="Mean task score (task-clustered bootstrap 95% CI)" />
+          <ForestPlot :stats="x.stats" :label-for="(s) => roleName(s.armId)" metric="passRate" title="Run pass rate (Wilson 95% CI)" />
+          <ForestPlot :stats="x.stats" :label-for="(s) => roleName(s.armId)" metric="meanScore" title="Mean task score (task-clustered bootstrap 95% CI)" />
         </div>
 
         <table class="data small" style="margin-top: 14px">
@@ -291,10 +320,7 @@ async function remove() {
 .expect { background: var(--surface-2); border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; }
 .progress-card { margin-bottom: 16px; }
 
-.answer { border-top: 5px solid var(--border-strong); padding: 22px 26px; }
-.answer.good { border-top-color: var(--good); }
-.answer.bad { border-top-color: var(--critical); }
-.answer.warn { border-top-color: var(--warning); }
+.answer { padding: 22px 26px; }
 .q { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); }
 .verdict { font-size: 30px; font-weight: 720; letter-spacing: -0.02em; margin: 4px 0 18px; display: flex; align-items: center; gap: 12px; }
 .answer.good .verdict { color: var(--good-text); }
@@ -307,9 +333,14 @@ async function remove() {
 .score-row { display: grid; grid-template-columns: minmax(180px, 260px) 1fr 170px; gap: 14px; align-items: center; }
 .who { display: flex; flex-direction: column; line-height: 1.3; }
 .role { font-weight: 700; }
-.bar { height: 16px; background: var(--surface-2); border-radius: 99px; overflow: hidden; }
-.bar span { display: block; height: 100%; border-radius: 99px; transition: width 0.4s; }
-.val { display: flex; flex-direction: column; line-height: 1.25; }
+.bar { height: 18px; display: flex; background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: 99px; overflow: hidden; }
+.bar span { display: block; height: 100%; transition: width 0.4s; }
+.bar .fail, .sw.fail { background: repeating-linear-gradient(135deg, var(--critical-soft) 0 5px, var(--critical) 5px 7px); opacity: 0.55; }
+.sw.pass { background: var(--text-secondary); }
+.legend { display: flex; gap: 16px; color: var(--text-secondary); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { display: inline-block; width: 14px; height: 10px; border-radius: 3px; border: 1px solid var(--border-strong); }
+.early-pill { font-size: 12px; font-weight: 600; letter-spacing: 0; }.val { display: flex; flex-direction: column; line-height: 1.25; }
 .val strong { font-size: 20px; }
 .diff { color: var(--text-secondary); margin-top: 2px; }
 .diff strong { color: var(--text-primary); }

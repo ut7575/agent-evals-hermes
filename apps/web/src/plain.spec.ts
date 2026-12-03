@@ -9,6 +9,10 @@ describe('plain wording', () => {
     expect(verdictHeadline('better', 'Skills').text).toBe('Skills is better');
     expect(verdictHeadline('no_detectable_difference').text).toBe('No clear winner yet');
     expect(verdictHeadline('insufficient_data').tone).toBe('warn');
+    const early = verdictHeadline('insufficient_data', 'The new version', 1);
+    expect(early).toMatchObject({ text: 'The new version did better in this small test', tone: 'good', early: true });
+    expect(verdictHeadline('insufficient_data', 'X', -1).text).toBe('X did worse in this small test');
+    expect(verdictHeadline('insufficient_data', 'X', 0).text).toBe('No difference in this small test');
   });
   it('phrases p-values as odds of luck', () => {
     expect(oneIn(0.25)).toBe('1 in 4');
