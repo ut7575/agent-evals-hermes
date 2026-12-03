@@ -90,6 +90,9 @@ pinned version. Later starts take seconds.
 **4. Open http://localhost:3000.** The top bar shows a green **Ready** light (or **No AI key** if you
 skipped step 2). The home page lists the three committed real experiments.
 
+These steps were tested from a fresh clone of this repository on Windows 11 with Docker Desktop. The
+three experiments loaded and an offline mock experiment ran to completion.
+
 **To stop:** press `Ctrl+C`, or run `docker compose down`. To also delete all saved experiments and
 start clean, run `docker compose down -v`.
 
@@ -139,14 +142,21 @@ The UI has four screens, all in plain language:
 4. **One run.** Passed or failed and why, then what we asked, what the agent answered, how we checked it,
    and every step it took. One click jumps to the same task run by the other version.
 
-### Local development (without Docker for the app)
+### Local development (optional, without Docker for the app)
+Only needed if you want to change the code. Running the app only needs the Quick start above.
+
+**Needs:** Node 22 or newer, and Python 3 (the task self-test runs the hidden check scripts).
+
 ```bash
-docker compose up -d db                # Postgres only
+docker compose up -d db                # Postgres only, on port 5432
 npm install
-npm run dev                            # API :3000 (watch) + Vite UI :5173 (proxy /api)
+npm run dev                            # API on :3000 (auto-reload) + UI on http://localhost:5173
 ```
-Real Hermes runs in local dev need a Hermes install. Set `HERMES_PYTHON` to its venv Python
-(the driver is `runtime/hermes_driver.py`). Mock configs need nothing.
+- Local development reads settings from your **shell environment, not from `.env`**. To use a key there,
+  set it first: `export OPENROUTER_API_KEY=sk-or-...` (PowerShell: `$env:OPENROUTER_API_KEY="sk-or-..."`).
+- If you changed `DB_PORT`, also set `DATABASE_URL=postgres://evals:evals@localhost:<DB_PORT>/evals`.
+- The mock versions work with nothing else. Real Hermes runs also need a Hermes install: set
+  `HERMES_PYTHON` to its virtual-env Python (the driver is `runtime/hermes_driver.py`).
 
 ```bash
 npm test          # 90 tests: statistics, graders, adapter/sandbox, suite self-test, UI wording
@@ -269,7 +279,9 @@ memory: { enabled: false }                 # or enabled: true + notes/userProfil
 | POST | `/api/experiments/estimate` | run count and cost estimate |
 | POST | `/api/experiments` | create and queue an experiment |
 | GET | `/api/experiments/:id` | progress, arm stats, comparisons, per-task/category breakdown |
+| GET | `/api/experiments/:id/runs` | the runs of an experiment |
 | GET | `/api/runs/:id` | full run: graders, trace, transcript, workspace files |
+| POST | `/api/catalog/reload` | re-read tasks, versions and skills from disk |
 | POST | `/api/experiments/:id/cancel` · `/retry-errors` | lifecycle |
 | GET/POST | `/api/experiments/:id/export` · `/api/experiments/import` | portable result bundles |
 | GET | `/api/health`, `/api/metrics` | health; Prometheus metrics |
