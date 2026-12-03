@@ -96,7 +96,80 @@ flowchart LR
   class AI ext
 ```
 
-### What happens, step by step
+### System architecture
+
+The same picture with the real parts. There are two containers (the app and the database), one
+external service (OpenRouter), and files in git. The numbers follow one run from start to finish.
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 340}}}%%
+flowchart TB
+  SPA["💻 <b>Web app</b> · Vue 3 + TypeScript<br/>Experiments · New experiment · Results · Run · Tasks · Versions"]
+
+  subgraph APP["🐳 app container · Node 22 + Python 3.14"]
+    direction TB
+    API["⚙️ <b>Backend API</b> · NestJS<br/>Catalog: load + validate files<br/>Experiments: budget · freeze versions · plan runs<br/>Analysis: paired stats → verdict<br/>Metrics + health"]
+    RUN["🔁 <b>Runner</b> · worker pool, 4 at a time<br/>claim next run · build a clean sandbox<br/>retry service errors · score the answer"]
+    HER["🤖 <b>Hermes Agent</b> · pinned version<br/>hermes_driver.py → AIAgent<br/>tools · skills · memory · fresh home per run"]
+  end
+
+  PG[("🗄️ <b>PostgreSQL 17</b> · db container<br/>runs table = job queue<br/>answers · steps · check results")]
+  FILES[["📁 <b>Git repo</b><br/>suites/ · configs/ · skills/ · results/"]]
+  OR(["☁️ <b>OpenRouter</b><br/>AI models + price list"])
+
+  SPA -- "1 · REST /api" --> API
+  FILES -. "loaded on start" .-> API
+  API <-- "2 · write the to-do list<br/>7 · read results → verdict" --> PG
+  PG <-- "3 · claim next run (SKIP LOCKED)<br/>6 · save answer, steps, checks" --> RUN
+  RUN -- "4 · task in (JSON) · steps out (JSONL)" --> HER
+  HER <-- "5 · model calls (HTTPS)" --> OR
+
+  classDef ui fill:#fff4e5,stroke:#f47230,color:#191919
+  classDef api fill:#e6f0fc,stroke:#1b64be,color:#191919
+  classDef herm fill:#e7f7ea,stroke:#0aac23,color:#191919
+  classDef data fill:#fdf3d8,stroke:#b8860b,color:#191919
+  classDef ext fill:#f0f2f5,stroke:#8a919b,color:#191919
+  class SPA ui
+  class API,RUN api
+  class HER herm
+  class PG,FILES data
+  class OR ext
+  style APP fill:#f7faff,stroke:#1b64be,stroke-dasharray: 4 3
+```
+
+| Step | What travels | Between |
+|---|---|---|
+| 1 | You start an experiment or open results (REST calls) | Web app → Backend API |
+| 2 | The planned runs are written as rows: this is the to-do list (job queue) | Backend API → PostgreSQL |
+| 3 | A worker claims the next run. A database lock (`SKIP LOCKED`) stops two workers taking the same one | PostgreSQL → Runner |
+| 4 | The task goes in as JSON; every step the agent takes comes back as one JSON line (JSONL) | Runner ↔ Hermes, in a fresh sandbox |
+| 5 | Hermes asks the AI model and gets replies, as many times as the task needs | Hermes ↔ OpenRouter |
+| 6 | The answer, every step and every check result are saved | Runner → PostgreSQL |
+| 7 | Results are read back, compared, and turned into the verdict you see | PostgreSQL → Backend API → Web app |
+
+**Colours:** orange = what you use · blue = this platform · green = Hermes · yellow = stored data ·
+grey = outside service. The dashed box is the app container: everything inside it ships as one Docker
+image.
+
+### The parts, and where their code lives
+
+| Part | What it does | Code |
+|---|---|---|
+| Shared rules | One definition of what a valid task, check and version look like, used by both backend and screens | `packages/shared/src/` |
+| Catalog | Reads tasks, versions and skills from their files and checks they are valid | `apps/api/src/catalog/` |
+| Experiments | Estimates the cost, refuses experiments over budget, freezes a copy of the versions and tasks, makes the to-do list | `apps/api/src/experiments/` |
+| Runner | The workers that take runs from the list and carry them out | `apps/api/src/runner/` |
+| Hermes driver | A small Python program that starts Hermes for one run and reports every step | `runtime/hermes_driver.py` |
+| Checks | 11 kinds of automatic answer checks | `apps/api/src/scoring/` |
+| Analysis | The maths that compares versions and decides "better / worse / not sure" | `apps/api/src/analysis/` |
+| Prices | Looks up each model's price to work out cost | `apps/api/src/pricing/` |
+| Screens | Experiments, New experiment, Results, Run, Tasks, Agent versions | `apps/web/src/` |
+
+**How it is deployed:** one app container plus a database. The same app serves the screens, answers
+API calls and runs the workers. To handle more runs at once, start more copies of the app with only the
+workers switched on (`RUNNER_ENABLED`). The copies share nothing except the database.
+
+## 4. What happens in one run
 
 ```mermaid
 flowchart TB
@@ -127,29 +200,7 @@ flowchart TB
   style HB fill:#f4fbf5,stroke:#0aac23
 ```
 
-**Colours:** orange = you · blue = this platform · green = Hermes · grey = outside services.
-
-### The parts, and where their code lives
-
-| Part | What it does | Code |
-|---|---|---|
-| Shared rules | One definition of what a valid task, check and version look like, used by both backend and screens | `packages/shared/src/` |
-| Catalog | Reads tasks, versions and skills from their files and checks they are valid | `apps/api/src/catalog/` |
-| Experiments | Estimates the cost, refuses experiments over budget, freezes a copy of the versions and tasks, makes the to-do list | `apps/api/src/experiments/` |
-| Runner | The workers that take runs from the list and carry them out | `apps/api/src/runner/` |
-| Hermes driver | A small Python program that starts Hermes for one run and reports every step | `runtime/hermes_driver.py` |
-| Checks | 11 kinds of automatic answer checks | `apps/api/src/scoring/` |
-| Analysis | The maths that compares versions and decides "better / worse / not sure" | `apps/api/src/analysis/` |
-| Prices | Looks up each model's price to work out cost | `apps/api/src/pricing/` |
-| Screens | Experiments, New experiment, Results, Run, Tasks, Agent versions | `apps/web/src/` |
-
-**How it is deployed:** one app container plus a database. The same app serves the screens, answers
-API calls and runs the workers. To handle more runs at once, start more copies of the app with only the
-workers switched on (`RUNNER_ENABLED`). The copies share nothing except the database.
-
-## 4. What happens in one run
-
-Example: *"Quote this parcel's price"* under the version *"+ company skills"*.
+In more detail, using the example *"Quote this parcel's price"* under the version *"+ company skills"*:
 
 1. **Plan.** When you press Start, the platform checks the estimated cost against your budget, freezes a
    copy of both versions and all tasks, and writes the to-do list. The order is mixed up on purpose
