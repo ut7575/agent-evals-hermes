@@ -67,37 +67,67 @@ git so changes get reviewed), testing live production traffic, and memory that b
 
 ## 3. The big picture
 
+### Who does what
+
+Four players. **You** ask the question, the **platform** runs the experiment, **Hermes** does each task,
+and the **AI model** does the thinking for Hermes.
+
+```mermaid
+flowchart LR
+  U(["👤 <b>You</b><br/>'Is my new version<br/>better than the old one?'"])
+  P["🏫 <b>Agent Evals platform</b><br/>sets up every run,<br/>marks every answer,<br/>compares old vs new"]
+  H["⚙️ <b>Hermes agent</b><br/>does the task: thinks,<br/>uses tools, skills, memory"]
+  AI(["☁️ <b>AI model</b><br/>via OpenRouter"])
+
+  U -- "old + new version,<br/>tasks, Start" --> P
+  P -- "one task at a time,<br/>fresh copy each run" --> H
+  H -- "asks" --> AI
+  AI -- "replies" --> H
+  H -- "answer + every step" --> P
+  P -- "better · worse ·<br/>not sure yet" --> U
+
+  classDef you fill:#fff4e5,stroke:#f47230,color:#191919
+  classDef plat fill:#e6f0fc,stroke:#1b64be,color:#191919
+  classDef herm fill:#e7f7ea,stroke:#0aac23,color:#191919
+  classDef ext fill:#f0f2f5,stroke:#8a919b,color:#191919
+  class U you
+  class P plat
+  class H herm
+  class AI ext
 ```
- You (browser)
-   │  "Compare OLD vs NEW on these tasks"
-   ▼
- ┌─────────────────────────── The platform (one app) ───────────────────────────┐
- │  Screens ─► API ─► Plan: a to-do list of runs (task × version × repeat)      │
- │                     saved in the database                                    │
- │                              │                                               │
- │                              ▼                                               │
- │                     Worker takes the next run                                │
- │                              │                                               │
- │                              ▼                                               │
- │                     Fresh, empty folder for this run only:                   │
- │                     this version's settings, skills, memory + task files     │
- │                              │                                               │
- │                              ▼                                               │
- │      ┌───────────── HERMES (the agent engine) ─────────────┐                 │
- │      │ reads the task → asks the AI model → uses tools      │──► OpenRouter  │
- │      │ → repeats → final answer                             │◄── (AI model)  │
- │      └──────────────────────────────────────────────────────┘                 │
- │                              │ every step is recorded                        │
- │                              ▼                                               │
- │                     Automatic checks mark the answer ✓ / ✕ with a reason     │
- │                              │                                               │
- │                              ▼                                               │
- │                     When all runs are done: compare old vs new, task by task │
- └──────────────────────────────────────────────────────────────────────────────┘
-   │
-   ▼
- You see: the answer, how sure we are, and every run in detail
+
+### What happens, step by step
+
+```mermaid
+flowchart TB
+  S1["<b>1. You start an experiment</b><br/>choose the old version, the new version and the tasks<br/><i>Screens · Vue</i>"]
+  S2["<b>2. The platform plans it</b><br/>checks the budget, freezes both versions,<br/>writes a to-do list: every task × version × repeat<br/><i>Backend · NestJS, saved in Postgres</i>"]
+  S3["<b>3. A worker picks the next run</b><br/>builds a fresh, empty folder with only this<br/>version's skills, memory and the task's files"]
+  subgraph HB["<b>4. Hermes runs the agent</b>"]
+    direction LR
+    KIT["🔧 tools<br/>📘 skills<br/>🧠 memory"]
+    LOOP["think → use a tool →<br/>look at the result → repeat"]
+    AI(["☁️ AI model<br/>via OpenRouter"])
+    KIT --- LOOP <--> AI
+  end
+  S5["<b>5. Automatic checks mark the answer</b><br/>✓ or ✕, with the reason (e.g. 'answer gives 58.60').<br/>Steps 3–5 repeat until the to-do list is empty."]
+  S6["<b>6. Compare old vs new, task by task</b><br/>is the gap bigger than luck could explain?"]
+  S7(["<b>7. You see the answer</b><br/>'The new version is better' · 'worse' · 'not sure yet'<br/>and can open any run to see why"])
+
+  S1 --> S2 --> S3 --> HB --> S5 --> S6 --> S7
+
+  classDef you fill:#fff4e5,stroke:#f47230,color:#191919
+  classDef plat fill:#e6f0fc,stroke:#1b64be,color:#191919
+  classDef herm fill:#e7f7ea,stroke:#0aac23,color:#191919
+  classDef ext fill:#f0f2f5,stroke:#8a919b,color:#191919
+  class S1,S7 you
+  class S2,S3,S5,S6 plat
+  class LOOP,KIT herm
+  class AI ext
+  style HB fill:#f4fbf5,stroke:#0aac23
 ```
+
+**Colours:** orange = you · blue = this platform · green = Hermes · grey = outside services.
 
 ### The parts, and where their code lives
 

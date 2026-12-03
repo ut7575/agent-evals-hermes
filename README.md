@@ -33,6 +33,35 @@ memory, did the agent get better, worse, or stay the same, and how sure are we?*
 > The results are committed in `results/` and imported into the UI on first start, so they can be
 > inspected without a key.
 
+## How it works
+
+```mermaid
+flowchart LR
+  U(["👤 <b>You</b><br/>'Is my new version<br/>better than the old one?'"])
+  P["🏫 <b>Agent Evals platform</b><br/>sets up every run,<br/>marks every answer,<br/>compares old vs new"]
+  H["⚙️ <b>Hermes agent</b><br/>does the task: thinks,<br/>uses tools, skills, memory"]
+  AI(["☁️ <b>AI model</b><br/>via OpenRouter"])
+
+  U -- "old + new version,<br/>tasks, Start" --> P
+  P -- "one task at a time,<br/>fresh copy each run" --> H
+  H -- "asks" --> AI
+  AI -- "replies" --> H
+  H -- "answer + every step" --> P
+  P -- "better · worse ·<br/>not sure yet" --> U
+
+  classDef you fill:#fff4e5,stroke:#f47230,color:#191919
+  classDef plat fill:#e6f0fc,stroke:#1b64be,color:#191919
+  classDef herm fill:#e7f7ea,stroke:#0aac23,color:#191919
+  classDef ext fill:#f0f2f5,stroke:#8a919b,color:#191919
+  class U you
+  class P plat
+  class H herm
+  class AI ext
+```
+
+Hermes does each task; this platform sets up every run, marks every answer and compares the two versions.
+The full step-by-step picture is in [docs/DESIGN.md](docs/DESIGN.md#3-the-big-picture).
+
 ## Quick start (one command)
 
 Requires Docker (Compose v2).
