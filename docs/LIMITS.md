@@ -1,74 +1,104 @@
 # Known limits
 
-These are honest limits of v1, grouped by what they affect. Most have a clear next step.
+> **In short**
+> - The platform gives honest answers, but **small experiments can't prove much**. The sample task set is
+>   too small to *prove* that skills or memory help. It can only *show* it.
+> - **Runs are separated by folder, not by container.** That's fine for trusted tasks and a local setup, but
+>   not for running unknown code from strangers.
+> - It is built for **one team on a trusted network**: there are no logins yet.
+> - Each limit below says what it means in practice and what we would do next.
 
-## Validity of conclusions
-- **Small suites give wide intervals.** The sample suite has 14 tasks. A paired design over 14 tasks can
-  reliably detect pass-rate differences of roughly 20–30 pp. The UI states this minimum detectable effect
-  on every comparison, so smaller real effects show up as "No clear winner yet". Next step: suites
-  of 50 to 200 tasks.
-- **The skill and memory groups are too small for a firm verdict on their own.** The paired sign-flip
-  test needs at least 6 tasks that change, all in one direction, to reach p < 0.05 (2/2⁶). The sample
-  suite has 4 skill-dependent and 3 memory-dependent tasks, and the other 7 are meant *not* to change.
-  So an experiment on skills or memory alone can show the right pattern but cannot prove it, even with
-  repeats or a paid model. Repeats reduce noise within a task but do not add tasks. The real experiment
-  ([EXPERIMENT.md](EXPERIMENT.md)) ran one task per comparison and is reported as an early result for
-  this reason. Next step: at least 8 tasks per group.
-- **Free-tier experiments are tiny.** Without purchased OpenRouter credits, free models allow about 50
-  requests a day, which is about 10 agent runs. That is enough to check a mechanism, not to measure an
-  effect.
-- **Pass rate is the only decision metric.** Cost, latency and partial-credit score are reported but are
-  not part of the verdict. There is no multi-objective view such as "better by 10 pp at 3× the cost". A
-  reviewer has to weigh those numbers manually.
-- **Tasks are treated as exchangeable.** The suite is the population. The verdict says nothing about
-  tasks unlike the ones in it.
-- **The LLM judge is itself a model.** One sample task uses it. It is pinned (`JUDGE_MODEL`, temperature
-  0) and backed by deterministic checks, but it has not been calibrated against human labels, and
-  changing the judge model can move scores. Next step: a labelled calibration set, and reporting
-  judge–human agreement.
-- **Seeded memory, not learned memory.** Memory is pre-written per run, which measures *use* of memory.
-  Whether Hermes *writes* useful memories across sessions would need multi-turn or multi-session tasks,
-  which the task schema does not support yet (one prompt per task).
-- **No sequential testing.** Verdicts shown while an experiment is still running are provisional.
-  Stopping early when a result "looks significant" inflates false positives. Decide on the design (tasks
-  × repeats) up front, using the cost estimate.
+## 1. How much you can trust a result
 
-## Isolation and security
-- **Agents share one container.** Each run has its own `HERMES_HOME` and workspace directory, but
-  concurrent runs share the container's filesystem, network and process space. A malicious or confused
-  agent could read another run's workspace or reach the internet. Next step: Hermes' Docker or Modal
-  terminal backends, or one container per run.
-- **No network egress control.** Tasks that should be offline are not enforced as offline.
-- **Approvals are bypassed** (`HERMES_YOLO_MODE`) because runs are headless.
-- **`command` graders run suite-provided shell commands.** Suite authors are trusted.
-- **No authentication or authorization** on the API or UI. It is meant for a trusted network or local
-  use; put it behind SSO before exposing it.
+**Small task sets can only spot big differences.**
+- The sample set has 14 tasks. With that many, the platform can reliably notice a change of roughly
+  20–30 percentage points in pass rate (for example 50% → 75%). A smaller real improvement will show as
+  *"No clear winner yet"*.
+- The Results screen always tells you the smallest difference it could have spotted, so you know when
+  the answer is "not sure" rather than "no effect".
+- **Next:** task sets of 50 to 200 tasks.
 
-## Hermes integration
-- **The driver uses Hermes internals** (`run_agent.AIAgent`, `build_preloaded_skills_prompt`). The Hermes
-  commit is pinned. Upgrading may require driver changes, and should be evaluated as an experiment in
-  its own right.
-- **Only the OpenRouter provider is wired up** (plus `mock`). Other Hermes providers need an enum value
-  and an environment pass-through.
-- **Toolsets that need extra credentials or binaries** (web search, browser, image generation) are not
-  configured in the image. The sample configs use `file`, `terminal`, `skills` and `memory`.
-- **Tool outputs in the trace are capped** at 8 KB each, and transcript messages at 20 KB each.
+**The skill and memory groups are too small to prove anything on their own.**
+- To say "better" with confidence, the platform needs at least **6 tasks that change**, all in the same
+  direction (otherwise the pattern could too easily be luck).
+- The sample set has only **4 tasks that need skills** and **3 that need memory**. The other 7 are
+  everyday tasks that should *not* change.
+- So even a perfect skills experiment can only reach *"No clear winner yet"* or an early result.
+  Repeating tasks doesn't help: repeats make each task's result steadier, but they don't add tasks.
+- This is why the real experiment ([EXPERIMENT.md](EXPERIMENT.md)) is reported as an early result.
+- **Next:** at least 8 tasks in each group.
 
-## Cost accounting
-- Cost is **tokens × OpenRouter list price**. Cache-read discounts and provider routing differences are
-  ignored, so reported costs are an upper bound. If OpenRouter's price list cannot be fetched, cost is
-  shown as unknown.
-- Pre-run estimates use the platform's measured average tokens per run for that model, or a default of
-  40k in / 1.5k out until 5 runs exist.
+**Free accounts can only run tiny experiments.**
+- Without buying OpenRouter credits, free models allow about 50 requests a day, which is about 10 runs.
+- That is enough to see *how* a change works, not to measure *how much* it helps.
 
-## Operations and scale
-- **One process runs API and workers.** It scales horizontally (`RUNNER_ENABLED`), but there is no
-  per-experiment fair-share scheduling. Experiments are served FIFO by creation time.
-- **No per-provider rate-limit awareness.** Concurrency is a global number, and 429s are handled by
-  retry with backoff.
-- **List views compute analysis on read.** That is fine for hundreds of experiments; beyond that, cache
-  the summaries.
-- **Run events and transcripts are stored in Postgres as JSONB,** roughly 20–200 KB per run. There is no
-  retention policy yet.
-- **No UI for authoring tasks.** Tasks are YAML in git, by design, so they get review and history. The
-  UI is read-only for suites.
+**Only "did it pass?" decides the answer.**
+- Cost, speed and partial credit are shown, but they don't change the verdict.
+- So the platform won't say "10 points better but 3× the price". You have to weigh that yourself.
+
+**Results only speak for tasks like the ones tested.**
+- If your real work looks different from the task set, the result may not carry over.
+
+**The AI judge is itself an AI.**
+- One sample task (writing an email) is marked by another AI model against a checklist.
+- It is set to be as consistent as possible, and fixed checks run alongside it. But nobody has yet
+  compared its marks with human marks, and switching the judge model can change scores.
+- **Next:** a set of human-marked examples, to measure how often the judge agrees with people.
+
+**Memory is pre-filled, not learned.**
+- Each run's memory is written in advance. This tests whether the agent *uses* what it knows.
+- Testing whether Hermes *learns* useful memories over time would need tasks spread over several
+  conversations. Tasks are one question each for now.
+
+**Don't stop an experiment early because it "looks good".**
+- Results shown while an experiment is still running can change.
+- Stopping as soon as something looks like a win makes false wins more likely. Decide the size (tasks ×
+  repeats) before you start, using the cost estimate.
+
+## 2. Separation and security
+
+**Runs share one container.**
+- Each run has its own folders, but runs happening at the same time share the container's files,
+  network and processes.
+- A badly behaved agent could look at another run's folder or reach the internet.
+- **Next:** one short-lived container per run (Hermes also supports running its tools in Docker or Modal).
+
+**No control over internet access.** A task meant to be offline isn't forced to be offline.
+
+**Hermes' "are you sure?" prompts are switched off**, because there's no person there to answer them.
+
+**Task authors are trusted.** Some checks run commands written by whoever wrote the task.
+
+**No logins.** Anyone who can reach the app can use it. Keep it local or on a trusted network, and put it
+behind company sign-in before sharing it more widely.
+
+## 3. Hermes connection
+
+- **The driver uses parts of Hermes that aren't a public API.** We pinned the exact Hermes version.
+  Upgrading Hermes may need small driver changes, and the upgrade should itself be tested as an
+  experiment.
+- **Only OpenRouter is connected** as an AI provider (plus the offline "mock" for demos). Hermes supports
+  others; each needs a small addition.
+- **Tools that need extra accounts or programs** (web search, browser, image generation) aren't set up.
+  The sample versions use files, terminal, skills and memory.
+- **Very long tool outputs are shortened** in the saved steps: 8 KB per tool result, 20 KB per message.
+
+## 4. Cost figures
+
+- Cost = tokens used × the provider's list price. Discounts (for example cached prompts) are ignored, so
+  real bills may be a bit lower than shown.
+- If the price list can't be fetched, cost shows as unknown.
+- Estimates before a run use the measured average for that model, or a cautious default (40k input / 1.5k
+  output tokens per run) until 5 runs exist.
+
+## 5. Running at larger scale
+
+- **One app does everything** (screens, API, workers). You can add more worker copies, but experiments are
+  served first-come, first-served, with no fair sharing between them.
+- **The number of simultaneous runs is one fixed setting.** The platform doesn't learn each provider's
+  speed limits; it just retries when told "too many requests".
+- **Lists are worked out each time you open them.** That's fine for hundreds of experiments. Beyond that,
+  summaries should be stored.
+- **Every step of every run is kept** (about 20–200 KB per run), and nothing is deleted automatically yet.
+- **Tasks can't be written in the app.** This is on purpose: tasks are files in git so that changes get
+  reviewed. The Tasks screen is read-only.

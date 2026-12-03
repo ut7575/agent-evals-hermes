@@ -1,410 +1,381 @@
-# Design: Agent Evals Platform for Hermes Agent
+# Design: how the Agent Evals Platform works, and why it is built this way
 
-**Contents:** 1. Problem and goals · 2. Architecture · 3. Lifecycle of a run · 4. Data model ·
-5. Key decisions · 6. Scale, latency and cost · 7. Reliability · 8. Security · 9. Observability ·
-10. Testing · 11. Extending · 12. Future work
+> **In short**
+> - **The question:** "I changed my AI agent. Is the new version really better than the old one, and how sure are we?"
+> - **How we answer it:** give the old and the new version the **same tasks**, check every answer automatically,
+>   compare them **task by task**, and only say "better" when the gap is very unlikely to be luck.
+> - **Hermes** is the engine that runs the agent. **This platform** is everything around it: it sets up each run,
+>   records what the agent did, marks the answer, and compares the versions.
+> - It is one app (NestJS backend + Vue screens) plus a Postgres database, started with one command:
+>   `docker compose up`.
 
-Related: [LIMITS.md](LIMITS.md) (what this does not do), [COSTS.md](COSTS.md) (cost model),
-[README](../README.md) (setup and assumptions).
+**Contents:** 1. The problem · 2. Words we use · 3. The big picture · 4. What happens in one run ·
+5. What we store · 6. Key decisions and why · 7. Speed, scale and cost · 8. What happens when things go
+wrong · 9. Security · 10. Monitoring · 11. Testing · 12. Adding new things · 13. What we would do next
 
-## Summary
+Related: [LIMITS.md](LIMITS.md) (what it can't do yet), [COSTS.md](COSTS.md) (what it costs),
+[EXPERIMENT.md](EXPERIMENT.md) (a real result), [README](../README.md) (how to run it).
 
-The platform answers one question with evidence: **"I changed my agent. Is the new version actually
-better than the old one, and how sure are we?"** A change can be a different model, a skill, memory,
-tools or step limits.
+---
 
-Hermes is the engine that runs the agent. The platform runs the experiment around it:
-1. It runs the same tasks under each agent version, in isolated Hermes sandboxes, on a durable
-   Postgres-backed queue.
-2. It grades every answer automatically.
-3. It compares the versions **paired by task**, with a confidence interval, a permutation p-value and a
-   plain-language verdict: *better*, *worse* or *no clear winner yet*.
-4. It keeps every run inspectable down to the tool call, so each number can be traced back to what the
-   agent actually did.
+## 1. The problem
 
-It is a single NestJS process (API + worker pool + built Vue UI) plus Postgres, started with
-`docker compose up`.
+When you change an AI agent, for example by giving it a new skill, the obvious test is: try it on a few
+questions and see if it does better. That can easily mislead you, for three reasons:
 
-## 1. Problem and goals
+1. **AI answers vary.** The same agent on the same question can pass once and fail the next time. One
+   good answer may just be luck.
+2. **The choice of questions matters.** Pick a few questions that happen to suit the change, and any
+   change looks good.
+3. **Outages look like failures.** If the AI service is busy or down during one version's runs, that
+   version looks worse even though nothing is wrong with it.
 
-A change to an agent is an intervention. We want its effect on task success, separated from three kinds
-of noise:
+Everything in this design exists to deal with one of these three problems, and to let you click on any
+number and see the exact run behind it.
 
-1. **Sampling noise in the agent.** The same config on the same task can pass once and fail once.
-2. **Task selection.** A handful of tasks can make any change look good or bad.
-3. **Measurement failures.** Rate limits, provider 5xx errors and crashed processes can masquerade as
-   regressions.
+### What the assignment asked for, and where it is
 
-Every design choice below is aimed at controlling one of those three, or at making a number traceable to
-the runs behind it.
-
-### Goals (mapped to the assignment)
-
-| Requirement | How it is met | Where |
+| The assignment asked to… | How we do it | Where |
 |---|---|---|
-| Define tasks and their scoring | YAML suites with fixtures, 11 grader types, weights, required graders and a pass threshold | `suites/`, `packages/shared/src/schemas.ts`, `apps/api/src/scoring/` |
-| Define agent configs (model, skills, memory, tools) | YAML or UI. Model, Hermes toolsets, skills (discoverable or preloaded), seeded memory, max turns | `configs/`, `skills/`, Agent versions screen |
-| Run tasks under each config | Durable queue, isolated Hermes sandbox per run, retries for infra failures only | `apps/api/src/runner/`, `runtime/hermes_driver.py` |
-| Is one config better, and how confident? | Paired task-level statistics, Holm correction, minimum detectable effect, plain verdict | `apps/api/src/analysis/`, Results screen |
-| Inspect why a run passed or failed | Per-check reason and evidence, full trace, transcript, files written, same task under the other version | Run screen |
-| Runs locally with one command | `docker compose up --build` | `docker-compose.yml`, `Dockerfile` |
-| Sample task set | 14 tasks in three groups: skills, memory, everyday work as a regression guard | `suites/ops-agent-core/` |
+| Define tasks and how each is scored | Tasks are small text files (YAML) with a question, any files the agent needs, and automatic checks | `suites/`, Tasks screen |
+| Define agent versions (model, skills, memory, tools) | A version is a small text file, or made in the app | `configs/`, Agent versions screen |
+| Run the tasks under each version | Each run happens in its own clean, separate folder, and the work is queued safely | `apps/api/src/runner/`, `runtime/hermes_driver.py` |
+| Say which version is better and how sure we are | Task-by-task comparison with a "how likely is this luck" check, shown in plain words | Results screen, `apps/api/src/analysis/` |
+| Show why a single run passed or failed | Every check's reason, every step the agent took, the files it wrote | Run screen |
+| Run locally with one command | `docker compose up --build` | `docker-compose.yml` |
+| Include a sample task set | 14 tasks for a made-up delivery company, Quokka Freight | `suites/ops-agent-core/` |
 
-### Non-goals (for this version)
-- Multi-tenant SaaS: there is no authentication, and it is meant for a trusted network
-  (see [LIMITS.md](LIMITS.md)).
-- Authoring tasks in the UI. Tasks live in git so they get review and history.
-- Online or production traffic evaluation. This platform runs offline, controlled experiments.
-- Learned memory across runs. Memory is seeded per run, which keeps runs independent (§5.4).
+**Not in scope for this version:** user accounts and logins, writing tasks inside the app (tasks live in
+git so changes get reviewed), testing live production traffic, and memory that builds up across runs
+(see §6.4).
 
-## 2. Architecture
+## 2. Words we use
 
-```mermaid
-flowchart LR
-  subgraph Definitions["Definitions as code (git)"]
-    S[suites/*/suite.yaml<br/>tasks/*.yaml + fixtures + hidden checks]
-    C[configs/*.yaml]
-    K[skills/*/SKILL.md]
-  end
-  subgraph App["app container (NestJS + built Vue UI)"]
-    CAT[Catalog sync<br/>zod-validated, content-hashed]
-    EXP[Experiments service<br/>snapshot + interleaved plan + cost gate]
-    Q[(Postgres<br/>runs = durable queue)]
-    RUN[Runner pool<br/>SKIP LOCKED claims, leases]
-    SB[Per-run sandbox<br/>HERMES_HOME + workspace]
-    DRV[hermes_driver.py<br/>Hermes AIAgent in-process]
-    GR[Graders<br/>deterministic + command + LLM judge]
-    AN[Analysis<br/>paired stats, verdicts]
-    API[REST API + /metrics]
-  end
-  UI[Vue 3 UI]
-  OR[(OpenRouter)]
-  S & C & K --> CAT --> Q
-  UI --> API --> EXP --> Q
-  Q --> RUN --> SB --> DRV --> OR
-  DRV -- JSONL events --> RUN
-  RUN --> GR --> Q
-  GR -. llm_judge .-> OR
-  Q --> AN --> API
+| Word | Meaning | Example |
+|---|---|---|
+| **Task** | One job for the agent, plus how to check the answer | "Quote this parcel's price" — check: the answer says 58.60 |
+| **Check** (grader) | One automatic test of an answer | "Does the answer contain 58.60?" |
+| **Version** (config) | One way of setting up the agent: which AI model, tools, skills and memory | "Nemotron + company skills" |
+| **Old / new version** (baseline / candidate) | What you have today vs the same agent with your change | |
+| **Run** | One version doing one task once | |
+| **Experiment** | Old vs new version on the same tasks | |
+| **Skill** | An instruction manual the agent can open | `qf-pricing`: how Quokka Freight prices parcels |
+| **Memory** | Facts the agent already knows about the user | "The payments service key is PAY-7781" |
+| **Tool** (toolset) | Something the agent can do besides talk | run commands (terminal), read/write files |
+| **Hermes** | The open-source agent engine that runs the agent: it calls the AI model, uses tools, reads skills and memory | |
+| **OpenRouter** | One service that gives access to many AI models with one key | |
+
+## 3. The big picture
+
+```
+ You (browser)
+   │  "Compare OLD vs NEW on these tasks"
+   ▼
+ ┌─────────────────────────── The platform (one app) ───────────────────────────┐
+ │  Screens ─► API ─► Plan: a to-do list of runs (task × version × repeat)      │
+ │                     saved in the database                                    │
+ │                              │                                               │
+ │                              ▼                                               │
+ │                     Worker takes the next run                                │
+ │                              │                                               │
+ │                              ▼                                               │
+ │                     Fresh, empty folder for this run only:                   │
+ │                     this version's settings, skills, memory + task files     │
+ │                              │                                               │
+ │                              ▼                                               │
+ │      ┌───────────── HERMES (the agent engine) ─────────────┐                 │
+ │      │ reads the task → asks the AI model → uses tools      │──► OpenRouter  │
+ │      │ → repeats → final answer                             │◄── (AI model)  │
+ │      └──────────────────────────────────────────────────────┘                 │
+ │                              │ every step is recorded                        │
+ │                              ▼                                               │
+ │                     Automatic checks mark the answer ✓ / ✕ with a reason     │
+ │                              │                                               │
+ │                              ▼                                               │
+ │                     When all runs are done: compare old vs new, task by task │
+ └──────────────────────────────────────────────────────────────────────────────┘
+   │
+   ▼
+ You see: the answer, how sure we are, and every run in detail
 ```
 
-### Components
+### The parts, and where their code lives
 
-| Component | Responsibility | Code |
+| Part | What it does | Code |
 |---|---|---|
-| Shared schemas | zod schemas and DTOs for suites, tasks, graders, configs and the API. The same validation runs in the API, the catalog loader and the UI | `packages/shared/src/` |
-| Catalog | Loads suites, configs and skills from disk, validates them, content-hashes them and upserts them on boot or on reload | `apps/api/src/catalog/` |
-| Experiments | Estimate cost, enforce the budget, snapshot configs and tasks, plan the interleaved run order, cancel, retry, export | `apps/api/src/experiments/` |
-| Runner | Worker pool: claim, lease, sandbox, execute, classify, grade, persist, recover | `apps/api/src/runner/` |
-| Agent adapters | `HermesAdapter` spawns the driver and parses its JSONL stream; `MockAdapter` gives offline demos and tests | `apps/api/src/agent/` |
-| Hermes driver | Python process that hosts Hermes' `AIAgent` for one conversation and streams events | `runtime/hermes_driver.py` |
-| Scoring | 11 graders, weighted aggregation, LLM judge | `apps/api/src/scoring/` |
-| Analysis | Wilson, cluster bootstrap, sign-flip permutation test, Holm, MDE, verdict | `apps/api/src/analysis/` |
-| Pricing | OpenRouter list prices, cached for 6 h; cost per run | `apps/api/src/pricing/` |
-| System | Health, Prometheus metrics, model list | `apps/api/src/system/`, `apps/api/src/metrics/` |
-| UI | Four main screens (Experiments, New experiment, Results, Run) plus Tasks and Agent versions | `apps/web/src/` |
+| Shared rules | One definition of what a valid task, check and version look like, used by both backend and screens | `packages/shared/src/` |
+| Catalog | Reads tasks, versions and skills from their files and checks they are valid | `apps/api/src/catalog/` |
+| Experiments | Estimates the cost, refuses experiments over budget, freezes a copy of the versions and tasks, makes the to-do list | `apps/api/src/experiments/` |
+| Runner | The workers that take runs from the list and carry them out | `apps/api/src/runner/` |
+| Hermes driver | A small Python program that starts Hermes for one run and reports every step | `runtime/hermes_driver.py` |
+| Checks | 11 kinds of automatic answer checks | `apps/api/src/scoring/` |
+| Analysis | The maths that compares versions and decides "better / worse / not sure" | `apps/api/src/analysis/` |
+| Prices | Looks up each model's price to work out cost | `apps/api/src/pricing/` |
+| Screens | Experiments, New experiment, Results, Run, Tasks, Agent versions | `apps/web/src/` |
 
-### Deployment shape
-There is one deployable (`app`) plus Postgres. The API, the static UI and the worker pool run in the same
-process. `RUNNER_ENABLED=false` gives an API-only instance, and N more containers with the runner enabled
-scale the workers horizontally. Instances share nothing except the database. The runtime image contains
-Node 22, Python 3.14 and Hermes, installed from its lockfile at a pinned commit.
+**How it is deployed:** one app container plus a database. The same app serves the screens, answers
+API calls and runs the workers. To handle more runs at once, start more copies of the app with only the
+workers switched on (`RUNNER_ENABLED`). The copies share nothing except the database.
 
-## 3. Lifecycle of a run
+## 4. What happens in one run
 
-1. **Plan.** `POST /experiments` validates the request, estimates the cost and refuses it above
-   `EXPERIMENT_BUDGET_USD`. It snapshots each config (with its spec hash) and each task, then writes one
-   `runs` row per (task, arm, repeat) in an **interleaved, seeded-random order** (§5.7).
-2. **Claim.** A worker runs `UPDATE … WHERE id = (SELECT … FOR UPDATE SKIP LOCKED LIMIT 1)`. This sets
-   `status = running`, increments `attempt` and starts a 90 s lease, renewed every 30 s while the agent
-   works.
-3. **Sandbox.** The worker creates `DATA_DIR/runs/<id>-<attempt>/`:
-   - `home/` becomes the run's `HERMES_HOME`, holding `config.yaml`, any seeded `memories/MEMORY.md` and
-     `USER.md`, and **only** the config's skills;
-   - `workspace/` holds the task fixtures and becomes the agent's working directory.
-4. **Execute.** `python hermes_driver.py` runs with an allow-listed environment (no `DATABASE_URL`, no
-   platform secrets). It reads one JSON request on stdin and streams JSONL on stdout: `init`, `text`,
-   `tool_use`, `tool_result`, `transcript`, `result`. Events are persisted every 2 s, so a run in progress
-   can be watched live. A hard timeout kills the whole process group.
-5. **Classify.** The worker separates infra failures from agent failures (§5.6). Infra failures are
-   re-queued with exponential backoff and jitter (10 s, 20 s, 40 s, … capped at 5 min), up to
-   `RUN_MAX_ATTEMPTS`.
-6. **Grade.** Graders run in order against the final answer and the workspace. The weighted score,
-   required graders and the threshold together decide pass or fail. Every grader stores a reason and its
-   evidence.
-7. **Persist and clean up.** The worker stores a snapshot of the workspace (text files, truncated), the
-   token counts and the cost, then deletes the sandbox. When the experiment's last run finishes, the
-   experiment completes.
+Example: *"Quote this parcel's price"* under the version *"+ company skills"*.
 
-If a worker crashes, its lease expires and a recovery sweep (every 30 s) returns the run to the queue. On
-graceful shutdown, runs in flight are handed back immediately.
+1. **Plan.** When you press Start, the platform checks the estimated cost against your budget, freezes a
+   copy of both versions and all tasks, and writes the to-do list. The order is mixed up on purpose
+   (§6.7).
+2. **Pick up.** A worker takes the next run from the list and marks it "running". It holds a time-limited
+   claim on it (90 s, renewed every 30 s), so if the worker crashes, the run goes back on the list.
+3. **Prepare a clean folder.** The worker creates a new folder for this run only:
+   - a Hermes home holding the version's settings, **only** its skills (here: the pricing manual) and, if
+     memory is on, its memory files;
+   - a workspace holding the task's files. The agent works here.
+4. **Run Hermes.** The driver starts Hermes with the question. Hermes talks to the AI model and uses
+   tools until it has an answer. Every step (each message, each tool used and its result) is sent back
+   and saved every 2 seconds, so you can watch a run live. A hard time limit stops runaway runs.
+5. **Was it the agent or the service?** If the AI service failed (busy, down, bad key), that is not the
+   agent's fault. The run is retried later (after 10 s, 20 s, 40 s…, up to 3 attempts) and never counted
+   against the agent (§6.6).
+6. **Check the answer.** Each check runs and records pass or fail plus a one-line reason, e.g. *"final
+   answer gives 58.6 (expected 58.6)"*.
+7. **Save and clean up.** The answer, the steps, the files the agent wrote, the tokens used and the cost
+   are saved, then the folder is deleted. When the last run finishes, the experiment is complete.
 
-## 4. Data model
+## 5. What we store
 
-| Table | Holds | Notes |
-|---|---|---|
-| `suites` | Suite metadata, defaults, `content_hash` | Hash covers the YAML and every fixture |
-| `tasks` | Task spec per suite | Synced from YAML |
-| `agent_configs` | Config `spec` (JSONB), `spec_hash`, `source` (`file` or `api`) | File configs are read-only in the UI |
-| `experiments` | Name, suite id and hash, repeats, notes, status, timestamps | |
-| `experiment_arms` | One row per compared version, with `config_snapshot` and the baseline flag | The snapshot makes results immutable |
-| `runs` | One row per (task, arm, repeat): status, attempt, lease, `available_at`, task snapshot, prompt, final answer, tokens, cost, workspace snapshot | **Also the work queue** (§5.3) |
-| `run_events` | The JSONL stream, keyed by (run, attempt, seq) | Attempts are kept apart, so a retry never mixes traces |
-| `grader_results` | Per-grader score, pass, reason, evidence | Drives the "why" on the Run screen |
+| Table | What it holds |
+|---|---|
+| `suites`, `tasks` | The task sets and tasks, copied from their files |
+| `agent_configs` | The agent versions (from files or made in the app) |
+| `experiments` | Each experiment: name, task set, how many repeats, status |
+| `experiment_arms` | The versions in each experiment, **frozen** at the start so later edits can't change old results |
+| `runs` | One row per run: status, answer, tokens, cost, files. **This table is also the to-do list** (§6.3) |
+| `run_events` | Every step of every run (the trace) |
+| `grader_results` | Every check's result and reason |
 
-Analysis is computed on read from `runs` and `grader_results`. Nothing derived is stored, so a fix to the
-statistics applies to every past experiment.
+The comparison numbers are worked out fresh each time you open a page, not stored. So a fix to the maths
+applies to every past experiment too.
 
-## 5. Key decisions
+## 6. Key decisions, and why
 
-Each decision gives the choice, the reason, the alternatives considered, and the cost of the choice.
+For each decision: what we chose, why, what else we considered, and what it costs us.
 
-### 5.1 A modular monolith (one NestJS process), not services
-- **Choice.** API, workers and UI ship as one process, in modules with clear boundaries (catalog,
-  experiments, runner, scoring, analysis).
-- **Why.** It is a team-of-one product that must run locally with one command. One process means one
-  log stream, one deploy and no network contracts to version.
-- **Alternatives.**
-  - Separate API and worker services with a broker: more moving parts for no gain at this scale.
-  - Serverless functions: a bad fit for 10 s to 5 min agent runs that need a local sandbox and Python.
-- **Cost.** Workers and API share a CPU budget. This is mitigated by `RUNNER_ENABLED`: the same image
-  runs as an API-only instance or a worker-only instance when it needs to scale.
+### 6.1 One app, not many small services
+- **Chosen:** the screens, API and workers are one app, split into clear modules inside.
+- **Why:** it has to start with one command on a laptop, and one person builds and runs it. One app
+  means one log, one deploy, and nothing to keep in sync between services.
+- **Considered:** separate services connected by a message system (more moving parts, no benefit at this
+  size); serverless functions (bad fit for runs lasting minutes that need a local folder and Python).
+- **Trade-off:** workers and API share the same machine. When needed, start extra worker-only copies.
 
-### 5.2 Integrate Hermes in-process through a driver, not `hermes chat`
-- **Choice.** `runtime/hermes_driver.py` constructs Hermes' `run_agent.AIAgent` directly, attaches stream
-  and tool callbacks, preloads skills through Hermes' own `build_preloaded_skills_prompt`, and runs one
-  conversation.
-- **Why.** I started with `hermes chat --query-file - --format stream-json` and measured it inside the
-  container. Every call routes through a gateway daemon started per `HERMES_HOME`:
-  - about **22–26 s of cold start** per run (a warm gateway takes about 2 s);
-  - the daemon **lingers** after the turn;
-  - the gateway refuses to run as root;
-  - the first run syncs 44 bundled skills into the home.
+### 6.2 Run Hermes directly, not through its command-line tool
+- **Chosen:** a small Python program (`hermes_driver.py`, about 175 lines) that starts Hermes' agent
+  directly for one conversation.
+- **Why:** we first used Hermes' normal command-line tool and measured it. Each run started a background
+  service that:
+  - took **22–26 seconds** just to start;
+  - kept running after the run ended;
+  - refused to run as the admin user;
+  - copied 44 built-in skills into the agent's home.
 
-  Isolation needs a fresh `HERMES_HOME` per run, so the CLI would pay that cost every time. The driver
-  starts in **about 4 s with no daemon**. It also emits the **full message transcript**, which the CLI's
-  stream-json mode does not expose. Hermes' own prints go to stderr, so stdout stays a clean protocol
-  channel.
-- **Alternatives.**
-  - The `hermes chat` CLI: rejected for the reasons above.
-  - One long-lived gateway shared by all runs: fast, but runs would share one home, and with it skills
-    and memory. That breaks isolation.
-  - Re-implementing the agent loop: then we would no longer be evaluating Hermes.
-- **Cost.** The driver depends on Hermes internals. The Hermes commit is pinned, the driver is about 175
-  lines in one file, and the `AgentAdapter` interface means a different runtime can be swapped in.
+  Every run needs a fresh, separate home, so we would pay that every time. Our driver starts in **about
+  4 seconds** with nothing left running. It also gives us the agent's full conversation, which the
+  command-line tool does not, and which we show on the Run screen.
+- **Considered:** the command-line tool (too slow, see above); one shared background service for all runs
+  (fast, but runs would share skills and memory, so the comparison would be unfair); writing our own
+  agent loop (then we would no longer be testing Hermes).
+- **Trade-off:** the driver uses parts of Hermes that aren't a public API. We pinned the exact Hermes
+  version and kept the driver small and in one file.
 
-### 5.3 Postgres is the queue
-- **Choice.** The `runs` table is the queue. Claims use `FOR UPDATE SKIP LOCKED`; leases, backoff
-  (`available_at`) and recovery are plain columns.
-- **Why.** The workload is hundreds of long jobs (10 s to 5 min each), not millions of short ones. A table
-  gives durability across restarts, exactly-once claims, leases and introspection with plain SQL. It is
-  also the system of record, so there is no dual write between a broker and the database.
-- **Alternatives.**
-  - BullMQ or Redis: another service to run, plus two sources of truth.
-  - Temporal: excellent for long workflows, but heavy for a one-command local tool.
-  - SQS or Pub/Sub: cloud-only, which conflicts with running locally.
-  - An in-memory queue: loses work on restart.
-- **Cost.** Throughput tops out at thousands of claims per second, far above what agent runs need. If
-  that ever binds, the claim logic sits behind one service.
+### 6.3 The database is the to-do list
+- **Chosen:** the `runs` table is the queue. Workers claim the next run with a database lock that stops
+  two workers taking the same run (`FOR UPDATE SKIP LOCKED`).
+- **Why:** we have hundreds of runs lasting seconds to minutes, not millions of tiny jobs. A table
+  survives restarts, guarantees each run is taken once, and you can inspect it with plain SQL. There is
+  also only one place where the truth lives.
+- **Considered:** Redis or BullMQ (another service to run, two places to keep in sync); Temporal (great,
+  but heavy for a one-command tool); cloud queues like SQS (don't run locally); an in-memory list (lost
+  on restart).
+- **Trade-off:** a table queue tops out at thousands of claims per second. That is far more than agent
+  runs need.
 
-### 5.4 A fresh `HERMES_HOME` per run, with explicit skills and memory
-- **Skills.** Each run sees exactly the skills its config declares. Otherwise a "no skills" baseline would
-  quietly have dozens of bundled ones.
-- **Memory.** Memory is **seeded from the config**, not accumulated across runs. Accumulated memory would
-  make run *k* depend on runs 1…k−1 and break the independence the statistics need. This measures
-  whether the agent *uses* memory well, not whether it *learns* (see LIMITS.md).
-- **Side effects off.** Hermes' post-turn background review (which writes memories and skills) is
-  disabled, memory nudges are off, and stray context files (`AGENTS.md`, `SOUL.md`) are skipped.
-- **Alternative.** Reuse one home and reset it between runs. That is cheaper, but a missed reset silently
-  contaminates results.
+### 6.4 Every run starts from a clean slate
+- **Skills:** each run sees **only** the skills its version lists. Otherwise the "no skills" version
+  would quietly have dozens of Hermes' built-in skills.
+- **Memory:** memory is **pre-filled** from the version's settings, not built up across runs. If run 10
+  could remember run 9, the runs would not be independent and the comparison would be unfair. This
+  tests whether the agent *uses* what it knows, not whether it *learns* (see LIMITS.md).
+- **No side effects:** Hermes features that write new memories or skills after a run are switched off,
+  and stray instruction files are ignored.
+- **Considered:** reusing one home and wiping it between runs. That is cheaper, but one missed wipe would
+  silently spoil results.
 
-### 5.5 Statistics: the task is the unit
-- **Choice.** Average repeats within each task first. Then compare versions **paired by task**:
-  - the confidence interval is a paired bootstrap over tasks;
-  - the p-value is a **sign-flip permutation test**: exact up to 16 tasks, Monte Carlo (20,000) above;
-  - p-values are Holm-adjusted when there are several new versions;
-  - per-version pass rates use a Wilson interval, which stays sensible at 0/n and n/n.
-- **Verdict.** *Better* or *Worse* only when the adjusted p is below 0.05 **and** the CI excludes 0, with
-  at least 5 paired tasks. Otherwise the verdict is *No clear winner yet*, reported together with the
-  **minimum detectable effect** (≈ 2.8·σ_d/√n). "We can't tell yet" is reported as precisely as a win.
-- **Too few tasks.** With fewer than 5 paired tasks there is no verdict and no p-value. The UI still
-  states the observed direction ("did better in this small test") with an *Early result · not proven
-  yet* label, and the experts view shows no interval from a single task.
-- **Power of the sample suite.** The sign-flip test can only reach p < 0.05 when at least 6 tasks change
-  (2/2⁶). The suite has 4 skill and 3 memory tasks, so it can show those effects but not prove them on
-  their own (LIMITS.md, EXPERIMENT.md §4).
-- **Why.** Treating 84 runs as 84 independent samples overstates confidence, because repeats of one task
-  are correlated. Pairing removes task difficulty from the comparison. The permutation test needs no
-  normality assumption, which matters for differences bounded in [−1, 1] with many ties.
-- **Alternatives.**
-  - A two-proportion z-test on runs: ignores clustering and gives false confidence.
-  - A t-test on task differences: assumes normality that small, tied samples don't have.
-  - Mixed-effects or Bayesian models: more expressive, but harder to explain and to check.
-- **Cost.** Small suites give wide intervals. That is honest, and the UI says it directly ("add tasks or
-  repeats"). All resampling uses a seeded PRNG, so the same data always gives the same answer. A test
-  asserts that 30 repeats of one flipped task do **not** produce significance.
+### 6.5 How we decide "better": compare task by task, and rule out luck
+- **The idea in plain words:** for each task, ask "did the new version do better, worse, or the same as
+  the old one?" Then ask: if the change really did nothing, how often would we see a pattern this
+  one-sided just by luck? Only if that is **less than 1 in 20** do we say "better" or "worse".
+- **Example:** if the new version wins on 3 tasks and ties on 3, a pure-luck pattern like that happens
+  about 1 time in 4, so the answer is *"No clear winner yet"*. If it wins on 6 tasks and loses none, luck
+  explains that only about 1 time in 32, so the answer is *"The new version is better"*.
+- **The rules:**
+  - Repeats of the same task are averaged first. Running one task 3 times is not 3 separate pieces of
+    evidence.
+  - "Better" or "Worse" needs: the luck check below 1 in 20 (p < 0.05), the likely range of the
+    improvement not including zero (95% confidence interval), and at least 5 tasks run by both versions.
+  - Otherwise the answer is *"No clear winner yet"*, plus the smallest improvement this experiment
+    could have spotted.
+  - **With fewer than 5 tasks**, the app still says what happened ("did better in this small test") but
+    labels it *Early result · not proven yet*.
+- **For statisticians:** paired sign-flip permutation test on per-task differences (exact up to 16
+  tasks, 20,000 random flips above that); paired bootstrap 95% interval over tasks (4,000 resamples);
+  Wilson intervals per version; Holm correction when several new versions are compared; minimum
+  detectable effect ≈ 2.8·σ/√n. All random steps use a fixed seed, so the same data always gives the
+  same answer.
+- **Why not simpler maths:** treating 84 runs as 84 independent results overstates confidence, because
+  repeats of a task are linked. A t-test assumes a bell curve, which win/lose/tie data doesn't follow.
+- **A limit of the sample tasks:** to reach "less than 1 in 20", at least **6 tasks must change**. The
+  sample set has only 4 skill tasks and 3 memory tasks, so it can show those effects but cannot prove them
+  on its own (LIMITS.md, EXPERIMENT.md).
 
-### 5.6 Infra failure is not agent failure
-`classify.ts` sorts each outcome into one of three buckets:
-- **Permanent infra:** 401 or 402, unknown model, no provider configured, a bad driver request. Not
-  retried.
-- **Transient infra:** 429, 5xx, connection errors, a crash before the `result` record. Retried with
-  backoff.
-- **Agent result:** wrong answer, iteration budget exhausted, timeout. A timeout counts as an agent
-  failure on purpose, because a slow agent is a product problem.
+### 6.6 A service failure is not the agent's fault
+Every run ends in one of three buckets:
+- **Service problem, won't fix itself** (bad key, no credits, unknown model): stop, don't retry.
+- **Service problem, may fix itself** (too busy, server error, connection lost, crash): retry later.
+- **Agent result** (wrong answer, ran out of steps, too slow): this counts. Being too slow counts as a
+  failure on purpose, because a slow agent is a real problem.
 
-Infra errors that persist are **excluded** from the statistics and shown separately, with a "Try them
-again" action. Without this split, a rate-limit burst during one arm would read as a regression.
-Verified in practice: running with an account that had no credits produced permanent infra errors
-(HTTP 402) that were not retried and not counted.
+Service problems are **left out of the comparison** and shown separately with a "Try them again"
+button. Without this, a busy spell during one version's runs would look like that version got worse.
+We saw this work for real: an account with no credits got "insufficient credits" errors, which were
+stopped, not retried and not counted.
 
-### 5.7 Interleaved, randomised schedule
-Runs are ordered repeat-major. Tasks are shuffled within each repeat and arms are shuffled within each
-task, with a seed. Every version runs every task at roughly the same time, so provider drift (latency,
-throttling, silent model updates) lands on all versions equally. **Alternative:** run arm A, then arm B.
-That is simpler, but any drift during the experiment gets attributed to the change.
+### 6.7 Old and new runs are mixed in random order
+Runs are shuffled so both versions run each task at about the same time. If the AI service gets slower
+or changes during the experiment, both versions are affected equally. Running all old runs first and
+then all new runs would blame any such drift on your change.
 
-### 5.8 Definitions as code, with immutable snapshots
-- **Sync.** Suites, configs and skills are files, validated by the same zod schemas the UI uses. They are
-  synced on boot or with `POST /catalog/reload`. A suite's hash covers its YAML and every fixture.
-- **Snapshots.** An experiment snapshots its configs and each run snapshots its task. Editing a file
-  later never changes a past result.
-- **UI-created versions** live in the database; file versions are cloned to be edited.
-- **Alternative.** Database-only definitions edited in the UI: friendlier at first, but tasks lose code
-  review, diffs and history, which are what make an evaluation trustworthy.
+### 6.8 Tasks and versions are files, and results are frozen
+- Tasks, versions and skills are text files in git, checked against the shared rules when the app starts
+  or when you press Reload.
+- An experiment freezes a copy of its versions and tasks. Editing a file later never changes an old
+  result.
+- **Considered:** keeping everything only in the app's database. It's friendlier at first, but tasks
+  would lose review, history and diffs, which is what makes an evaluation trustworthy.
 
-### 5.9 Graders: deterministic first, judge last
-- **Choice.** Most tasks are graded deterministically: exact values, numbers with a tolerance, JSON
-  fields, files, or hidden test scripts that run from `$SUITE_DIR` and so are never visible in the
-  agent's workspace. The LLM judge is used only where quality is open-ended (one task).
-- **Judge controls.** It runs at temperature 0 with a fixed rubric, and the judge model is recorded on
-  every result. A hard constraint is always checked deterministically next to it. A judge failure is an
-  infra error, never a score of 0.
-- **Self-test.** Each task's reference solution must pass, and an empty workspace must fail.
-- **Alternative.** An LLM judge for everything: easy to write, but noisy, costly and itself a model whose
-  drift would contaminate the comparison.
+### 6.9 Fixed checks first, AI judge only when needed
+- Most tasks are checked with fixed rules: an exact number, required words, values in a file, or hidden
+  test programs the agent never sees. They give the same answer every time.
+- An **AI judge** (another model that grades the answer against a checklist) is used for only one task,
+  where quality is open-ended (writing an email). It is set to be as consistent as possible, its model is
+  recorded, and hard rules are still checked by fixed checks next to it. If the judge itself fails, that
+  is a service problem, never a score of 0.
+- Every task has a known-good answer, and a test proves it passes while an empty answer fails.
 
-### 5.10 Plain-language UI, answer first
-- **Choice.** The UI is built around the product question, not the statistics. Results lead with:
-  - the answer ("The new version is better", "… is worse", "No clear winner yet", or with too few tasks
-    "did better / worse in this small test" plus an *Early result · not proven yet* label);
-  - a scoreboard bar per version, split into passed and failed so a 0% version is still visible;
-  - a *How sure are we?* meter, which phrases the p-value as odds of luck ("a gap like this could come
-    from luck about 1 in 4 times; we need less than 1 in 20");
-  - *What should I do?*, which phrases the MDE as a next step;
+### 6.10 Screens in plain language, answer first
+- The Results screen leads with the answer ("The new version is better", "… is worse", "No clear winner
+  yet", or for tiny tests "did better in this small test" + *Early result*). Then come:
+  - a bar per version showing passed and failed;
+  - *How sure are we?*, with the luck check in words ("could be luck about 1 in 4 times; we need less
+    than 1 in 20");
+  - *What should I do?*;
   - a task-by-task table ("Fixed by new version", "Broken by new version").
 
-  The exact statistics (CIs, adjusted p, MDE, forest plots, per-category rates, the full config diff)
-  sit under *Details for experts*. The Run screen reads as a story: result and why, what we asked, what
-  it answered, how we checked it, every step. The wording rules live in one tested module
-  (`apps/web/src/plain.ts`).
-- **Why.** The person deciding whether to ship a change is often not a statistician. A verdict they
-  misread is worse than no verdict.
-- **Alternative.** A metrics dashboard with tables of p-values. That is accurate, but it hides the
-  answer. That was this UI's first version, and users found it hard to read.
-- **Choosing tasks.** The create form defaults to all tasks. Unticking *Use all tasks* opens a picker
-  grouped like the Tasks page, with Select all / Clear all and a toggle per group.
-- **Cost.** The create form compares exactly two versions. The API still accepts up to six (with Holm),
-  and the Results screen labels extra versions *Version B, C, …*.
+  The exact statistics are one click away under *Details for experts*.
+- The Run screen reads like a story: result and why → what we asked → what it answered → how we checked
+  it → every step it took.
+- The New experiment screen asks four questions and lets you pick tasks with Select all / Clear all and
+  one click per group.
+- **Why:** the person deciding whether to ship a change is often not a statistician. A result they
+  misread is worse than no result. The first version of this app was a table of statistics, and it was
+  hard to read.
+- All the wording rules live in one tested file, `apps/web/src/plain.ts`.
 
-### 5.11 Everything in one Docker image
-- **Choice.** One image with Node 22, Python 3.14 and Hermes, installed with `uv sync --frozen` at a
-  pinned commit, plus Postgres in Compose.
-- **Why.** "Runs with one command" and reproducibility. A plain `pip install` of Hermes failed on a
-  dependency conflict that Hermes' own lockfile overrides resolve. Agents run shell commands, so they
-  belong inside a container anyway (§8).
-- **Alternative.** A host install. That is possible for development (`npm run dev` against the
-  dockerised DB), but agents would then act on the host machine.
+### 6.11 Everything in one Docker image
+- **Chosen:** one image containing Node, Python and a pinned version of Hermes, plus the database.
+- **Why:** it has to run with one command and give the same result on any machine. Installing Hermes the
+  usual way (`pip install`) failed on a package conflict that Hermes' own lock file solves. And because
+  agents run commands, they belong in a container, not on your laptop.
 
-## 6. Scale, latency and cost
+## 7. Speed, scale and cost
 
-- **Latency per run:** about 4 s of driver startup plus model time. Typical runs take 10–120 s. In the real
-  experiment, runs took 20 s to 2 min 4 s, with a median of about 56 s (EXPERIMENT.md).
-- **Throughput:** `RUNNER_CONCURRENCY` (default 4) agents per instance. An 84-run experiment (14 tasks ×
-  2 versions × 3 repeats) takes roughly 10–20 minutes. It scales linearly with more worker instances
-  until the provider's rate limits bind. A 429 is retried with backoff and never counted as a failure.
-- **Footprint:** an agent process is mostly waiting on the network (about 150–300 MB RSS). Storage is
-  about 20–200 KB per run (trace, transcript, workspace snapshot).
-- **Cost control:**
-  - an estimate before every experiment (measured averages once 5 or more runs of the model exist, else
-    a conservative default);
-  - a **hard refusal above `EXPERIMENT_BUDGET_USD`**;
-  - per-run caps on turns and wall-clock time;
-  - live spend per run, version and experiment, also exported as a Prometheus counter.
+- **One run:** about 4 s to start plus the AI's thinking time. In the real experiment runs took 20 s to
+  2 min 4 s (middle value about 56 s).
+- **Many runs:** 4 runs at a time by default (`RUNNER_CONCURRENCY`). A full experiment of 84 runs (14
+  tasks × 2 versions × 3 repeats) takes about 10–20 minutes. Add more worker copies to go faster, up to
+  what the AI provider allows.
+- **Cost controls:**
+  - you see an estimate before starting;
+  - experiments over the budget (`EXPERIMENT_BUDGET_USD`, default $10) are refused;
+  - every run has a step limit and a time limit;
+  - spending is tracked live.
 
-  A full 84-run experiment costs about $0.20–$1 on small models and about $8–9 on frontier models
+  A full 84-run experiment costs about $0.20–$1 on small models and about $8–9 on the most powerful ones
   (details in [COSTS.md](COSTS.md)).
 
-## 7. Reliability and failure modes
+## 8. What happens when things go wrong
 
-| Failure | What happens |
+| What goes wrong | What the platform does |
 |---|---|
-| Provider 429 / 5xx / network error | Transient infra. Re-queued with backoff and jitter, up to 3 attempts, then excluded and shown as "could not run" |
-| Bad key / no credits / unknown model | Permanent infra. Fails fast, not retried, excluded, with a clear message |
-| Agent hangs or loops | Turn cap plus wall-clock timeout. The whole process group is killed, and the run counts as an agent failure |
-| Worker crash or container restart | Lease expires (90 s). A recovery sweep re-queues the run, and the attempt counter keeps the traces apart |
-| Graceful shutdown (deploy) | Runs in flight are handed back to the queue immediately |
-| LLM judge fails | Infra error, not a score of 0 |
-| Budget would be exceeded | Experiment refused before any run starts |
-| Database not ready at boot | Connection retried up to 30 times; migrations run automatically once connected. After that the process exits and Compose restarts it |
-| Invalid suite, config or skill file | Reload is rejected with the file and field named, and nothing is written, so the previous catalog stays in use. At boot, the app refuses to start with the same message |
+| The AI service is busy, errors, or the connection drops | Retries later (up to 3 times); if it still fails, shows "could not run" and leaves it out of the result |
+| Bad key, no credits, unknown model | Stops straight away, no retries, clear message, left out of the result |
+| The agent loops or hangs | Step limit and time limit stop it; counts as an agent failure |
+| A worker crashes or the app restarts | The run's claim expires after 90 s and it goes back on the list automatically |
+| The app is being shut down | Runs in progress are put straight back on the list |
+| The AI judge fails | Treated as a service problem, not a score of 0 |
+| The experiment would cost more than the budget | Refused before anything runs |
+| The database isn't ready when the app starts | The app retries 30 times, then exits and Docker restarts it |
+| A task or version file has a mistake | Reload is refused with the file and the problem named, and nothing changes. At start-up, the app won't start until it's fixed |
 
-## 8. Security model
-- **Agents run inside the app container.** Hermes' terminal and file tools act on the container, never on
-  the host. Compose caps the container at 4 CPUs, 4 GB of memory and 1024 PIDs, with
-  `no-new-privileges`, and the app runs as a non-root user.
-- **Allow-listed environment.** The agent process receives only `PATH`, locale settings, `HERMES_HOME` and
-  the OpenRouter key. The database URL never reaches the agent.
-- **Approvals.** Hermes' approval prompts are bypassed (`HERMES_YOLO_MODE`), because nobody is present to
-  answer them. The sandbox is the mitigation; LIMITS.md lists what that does *not* protect against
-  (shared container, no egress control).
-- **Paths.** Fixture and grader paths are checked so they cannot escape the suite or workspace roots.
-- **Secrets.** The key lives in `.env`, which is git-ignored, and is never logged or shown in the UI. The
-  health check reports only whether a key is present.
+## 9. Security
+- **Agents only act inside the container**, never on your computer. The container is limited to 4 CPUs,
+  4 GB of memory and 1,024 processes, cannot gain extra privileges, and runs as a normal (non-admin)
+  user.
+- **The agent only gets what it needs:** basic system settings, its own home folder and the AI key. It
+  never sees the database password.
+- **No one is there to approve actions**, so Hermes' approval prompts are switched off. The container is
+  the safety net. LIMITS.md says what that doesn't protect against.
+- **File paths in tasks are checked** so they can't reach outside their folders.
+- **The AI key** lives in `.env`, which git ignores. It is never logged or shown; the app only shows
+  whether a key is set.
 
-## 9. Observability
-- **Logs:** structured (pino, JSON in production). Runner messages carry the run id and attempt.
-- **Metrics:** `GET /api/metrics` (Prometheus) covers:
-  - runs finished, by status, error kind and model;
-  - retries;
-  - a run-duration histogram;
-  - tokens, cost and active agents.
-- **Health:** `/api/health` reports the database, the Hermes version, whether a key is present and runner
-  load. The UI folds this into one status light (Ready / No AI key / Not ready).
-- **Per-run forensics:** every event, grader reason and workspace file is kept and viewable, which is the
-  main debugging tool for "why did this fail?".
+## 10. Monitoring
+- **Logs:** structured logs, including the run ID and attempt for each run.
+- **Metrics** (`/api/metrics`, for tools like Prometheus): runs finished by result and model, retries,
+  run times, tokens, cost and active agents.
+- **Health** (`/api/health`): database, Hermes version, whether a key is set, and how busy the workers are.
+  The app turns this into one light in the top bar: *Ready*, *No AI key* or *Not ready*.
+- **Every run is kept in full** (steps, check reasons, files), which is the main tool for answering "why
+  did this fail?".
 
-## 10. Testing
-- **API (79 tests):**
-  - statistics: known values, edge cases, and the "flaky task is not significant" property;
-  - each grader type;
-  - JSONL stream parsing and failure classification;
-  - sandbox construction and run scheduling;
-  - a **suite self-test**: every task's reference solution passes and an empty workspace fails.
-- **Web (11 tests):** formatting and the plain-language mapping (verdicts, "how sure", task outcomes,
-  check descriptions).
-- **End to end:** the offline mock versions run a full experiment (84 runs) through the real queue,
-  sandbox, graders and analysis without an API key. Real Hermes runs were verified with a free
-  OpenRouter model (EXPERIMENT.md). The committed result bundles were checked to import into an empty
-  database on first start.
+## 11. Testing
+- **Backend, 79 tests:**
+  - the comparison maths, including "a flaky task must not look like a real win";
+  - every kind of check;
+  - reading Hermes' output and sorting failures;
+  - preparing run folders and scheduling;
+  - **a check of the sample tasks themselves:** every known-good answer passes and every empty answer
+    fails.
+- **Screens, 11 tests:** number formatting and every plain-language message.
+- **End to end:** two offline "mock" versions run a full 84-run experiment through the real queue,
+  folders, checks and maths without any key. Real Hermes runs were tested with a free model
+  ([EXPERIMENT.md](EXPERIMENT.md)), and the saved results were tested to load into an empty database.
 
-## 11. Extending
-- **New grader:** add a schema to `GraderSpecSchema` (shared), a `case` in `graders.ts`, a plain
-  description in `plain.ts`, and a test.
-- **New agent runtime:** implement `AgentAdapter.run()`. See `mock.adapter.ts` for the minimal contract.
-- **New provider:** extend the `provider` enum and pass its credentials through the allow-listed
-  environment.
-- **New config dimension** (e.g. system prompt or temperature): add the field to `AgentConfigSpecSchema`,
-  pass it through `buildDriverRequest` and the driver, and add it to the "what changed" list.
+## 12. Adding new things
+- **A new kind of check:** add its rules to the shared definitions, add how it works in `graders.ts`, add
+  its plain description in `plain.ts`, and add a test.
+- **A different agent engine:** write one class with a `run()` method. `mock.adapter.ts` shows the
+  minimum.
+- **A different AI provider:** add it to the provider list and pass its key through.
+- **A new setting to compare** (e.g. the agent's instructions or creativity level): add it to the
+  version's rules, pass it to the driver, and add it to the "What you changed" list.
 
-## 12. Future work
-In rough priority order:
-1. **Per-run container isolation** (one short-lived container or gVisor sandbox per run) and network
-   egress rules per task.
-2. **Sequential testing** (e.g. always-valid p-values) so an experiment can stop early once the answer is
-   clear, saving cost.
-3. **Per-provider rate-limit awareness**, so concurrency adapts to 429s instead of only backing off.
-4. **More config dimensions**: system prompt, temperature, reasoning effort.
-5. **Authentication and roles**, then scheduled regression runs against `main` with alerts when a
-   version gets worse.
-6. **Cached analysis** for large experiment lists, and retention policies for traces.
+## 13. What we would do next
+In rough order:
+1. **Stronger isolation:** a separate short-lived container per run, and control over which websites a
+   task may reach.
+2. **Stop early when the answer is clear**, using statistics designed for checking as you go, to save
+   cost.
+3. **Adapt to each provider's speed limits** instead of only retrying.
+4. **More settings to compare:** the agent's instructions, creativity (temperature), thinking effort.
+5. **Logins and roles**, then scheduled re-runs that alert you when a version gets worse.
+6. **Faster lists** for very many experiments, and automatic clean-up of old run details.
