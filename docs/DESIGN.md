@@ -1,6 +1,6 @@
 # Design: how the Agent Evals Platform works, and why it is built this way
 
-> **In short**
+> **Quick summary**
 > - **The question:** "I changed my AI agent. Is the new version really better than the old one, and how sure are we?"
 > - **How we answer it:** give the old and the new version the **same tasks**, check every answer automatically,
 >   compare them **task by task**, and only say "better" when the gap is very unlikely to be luck.
@@ -13,7 +13,7 @@
 5. What we store · 6. Key decisions and why · 7. Speed, scale and cost · 8. What happens when things go
 wrong · 9. Security · 10. Monitoring · 11. Testing · 12. Adding new things · 13. What we would do next
 
-Related: [LIMITS.md](LIMITS.md) (what it can't do yet), [COSTS.md](COSTS.md) (what it costs),
+Related: [LIMITS.md](LIMITS.md) (current limits and what's next), [COSTS.md](COSTS.md) (what it costs),
 [EXPERIMENT.md](EXPERIMENT.md) (a real result), [README](../README.md) (how to run it).
 
 ---
@@ -414,7 +414,7 @@ then all new runs would blame any such drift on your change.
 - **The agent only gets what it needs:** basic system settings, its own home folder and the AI key. It
   never sees the database password.
 - **No one is there to approve actions**, so Hermes' approval prompts are switched off. The container is
-  the safety net. LIMITS.md says what that doesn't protect against.
+  the safety net. For untrusted tasks, the next step is one container per run (LIMITS.md).
 - **File paths in tasks are checked** so they can't reach outside their folders.
 - **The AI key** lives in `.env`, which git ignores. It is never logged or shown; the app only shows
   whether a key is set.

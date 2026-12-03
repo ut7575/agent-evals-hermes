@@ -1,6 +1,6 @@
 # A real experiment: does one change make the agent better?
 
-> **In short**
+> **Quick summary**
 > - We made **three single changes** to a Hermes agent and tested each one on a task that depends on it:
 >   - **added company skills:** the agent went from ✕ to ✓;
 >   - **added memory:** the agent went from ✕ to ✓;

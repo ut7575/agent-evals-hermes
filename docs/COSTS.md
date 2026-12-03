@@ -1,6 +1,6 @@
 # What it costs to run
 
-> **In short**
+> **Quick summary**
 > - Almost all the cost is **paying the AI model** for each run. The platform itself is cheap or free.
 > - A typical run used about **16,000 word-pieces (tokens) in and 1,100 out**. That's about **$0.002 per
 >   run** on a small model like Haiku, or **$0** on a free model.
