@@ -64,15 +64,46 @@ The full step-by-step picture is in [docs/DESIGN.md](docs/DESIGN.md#3-the-big-pi
 
 ## Quick start (one command)
 
-Requires Docker (Compose v2).
+**You need:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or Docker Engine with
+Compose v2), installed and **running**, plus Git. Nothing else: Node, Python and Hermes are all inside
+the container.
 
+**1. Get the code**
 ```bash
-cp .env.example .env          # then set OPENROUTER_API_KEY=sk-or-...  (optional for offline demo)
-docker compose up --build     # → http://localhost:3000
+git clone https://github.com/ut7575/agent-evals-hermes.git
+cd agent-evals-hermes
 ```
 
-The first build takes about 5 minutes, because it installs Hermes Agent from its lockfile at a pinned
-commit. Without a key you can still:
+**2. (Optional) add an AI key.** Skip this to try it offline.
+```bash
+cp .env.example .env          # Windows PowerShell: copy .env.example .env
+```
+Open `.env` and set `OPENROUTER_API_KEY=sk-or-...` (free key from https://openrouter.ai/keys).
+
+**3. Start it**
+```bash
+docker compose up --build
+```
+The first start takes about 5 minutes, because it builds the image and installs Hermes Agent at a
+pinned version. Later starts take seconds.
+
+**4. Open http://localhost:3000.** The top bar shows a green **Ready** light (or **No AI key** if you
+skipped step 2). The home page lists the three committed real experiments.
+
+**To stop:** press `Ctrl+C`, or run `docker compose down`. To also delete all saved experiments and
+start clean, run `docker compose down -v`.
+
+**If something goes wrong**
+
+| Problem | Fix |
+|---|---|
+| `port is already allocated` for 3000 | Something else uses that port. Put `PORT=3100` in `.env` and open http://localhost:3100 |
+| `port is already allocated` for 5432 | You already run Postgres. Put `DB_PORT=5433` in `.env` |
+| `Cannot connect to the Docker daemon` | Start Docker Desktop and wait until it says it is running |
+| The page shows **No AI key** after adding one | Restart: `docker compose up -d`. The key is read at start-up |
+| Runs show "Could not run" with *insufficient credits* | The model needs paid credit. Use the `free-*` versions, or add credit on OpenRouter |
+
+Without a key you can still:
 
 - browse the three committed real experiments (every run, trace and check);
 - run the **mock** configs (`mock-weak` vs `mock-strong`), which exercise the whole pipeline offline at no cost.

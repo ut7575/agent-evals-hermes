@@ -8,6 +8,8 @@ coverage/
 .data/
 apps/api/.data/
 *.log
+# ...but task fixtures are test data and must ship with the repo
+!suites/**/fixtures/*.log
 .DS_Store
 .vscode/*
 !.vscode/extensions.json
